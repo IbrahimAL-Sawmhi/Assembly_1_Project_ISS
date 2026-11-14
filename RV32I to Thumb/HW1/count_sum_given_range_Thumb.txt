@@ -1,0 +1,93 @@
+@ thump solution of question 1 HW3 
+
+.syntax unified
+.cpu cortex-m0
+.thumb
+
+.section .vectors, "a"
+.word 0x20040000
+.word _start
+
+.text
+.thumb_func
+.global _start
+
+_start:
+    ldr r0, =msg1 @read 1st val
+    svc #0x11
+    svc #0x15
+    mov r4, r0
+
+    ldr r0, =msg2 @read 2nd val
+    svc #0x11
+    svc #0x15
+    mov r5, r0
+
+    ldr r0, =msg3  @read step
+    svc #0x11
+    svc #0x15
+    mov r6, r0
+
+ @call and pass calculate(start, end, step)
+    mov r0, r4
+    mov r1, r5
+    mov r2, r6
+    bl calculate
+
+ @save the returned values
+    mov r4, r0
+    mov r5, r1
+
+ @printing    
+    ldr r0, =count_msg
+    svc #0x11
+    mov r0, r4
+    svc #0x12
+
+    ldr r0, =sum_msg
+    svc #0x11
+    mov r0, r5
+    svc #0x12
+
+ @exit
+    movs r0, #0
+    svc #0x00
+
+
+.thumb_func
+calculate:
+    push {r4-r7, lr}
+    mov r4, r0       @ current = start
+    mov r5, r1       @ end
+    mov r6, r2       @ step
+
+    movs r2, #0      @ count = 0
+    movs r3, #0      @ sum = 0
+
+loop:
+    cmp r4, r5
+    bgt finish       @ if current > end, stop
+
+    adds r2, r2, #1 @ count++
+    adds r3, r3, r4 @ sum += current
+    adds r4, r4, r6 @ current += step
+
+    b loop
+
+finish:
+    mov r0, r2
+    mov r1, r3
+
+    pop {r4-r7, pc}
+
+
+.data
+msg1: .asciz "Enter first value: "
+
+msg2: .asciz "Enter last value: "
+
+msg3: .asciz "Enter step: "
+
+count_msg: .asciz "Count = "
+
+sum_msg: .asciz "\nSum = "
