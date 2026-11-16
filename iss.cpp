@@ -145,14 +145,65 @@ void step()
 
 } // namespace
 
+bool dis_asm = 0;
+char* trace_file = NULL;
+uint64_t max_instr = MAX_INSTR;
+uint32_t seed = 2463534242;
+char* cpu = "m0";
+char* program = NULL;
+
+
+
 int main(int argc, char **argv)
 {
     /* TODO: parse the options in section 6 */
-    if (argc != 2) { std::fprintf(stderr, "usage: %s PROGRAM\n", argv[0]); return 2; }
-    load_dump(argv[1]);
+    //if (argc != 2) { std::fprintf(stderr, "usage: %s PROGRAM\n", argv[0]); return 2; }
+
+    for (size_t i = 1; i <= argc - 1; i++)
+    {
+        if (!strcmp(argv[i], "--disasm")) {
+            dis_asm = 1;                            // set disasm flag
+        }
+
+        else if (!strcmp(argv[i], "--trace")) {
+            trace_file = argv[++i];
+        }
+            
+        else if (!strcmp(argv[i], "--max-instr")) {
+            max_instr = strtoull(argv[++i], NULL, 0);            
+        }
+        
+        else if (!strcmp(argv[i], "--seed")) {
+            seed = strtoull(argv[++i], NULL, 0);   
+        }
+        
+        else if (!strcmp(argv[i], "--cpu")) {
+
+            cpu = argv[++i];
+        }
+
+        else if (strncmp(argv[i], "--", 2) == 0)        // checks for invalid arguments
+        {
+            std::fprintf(stderr, "unknown argument at i=%s\n", argv[i]);
+            return 2;
+        }
+
+        else {
+            program = argv[argc - 1];
+        }
+
+
+        
+    }
+
+    if (!program) {
+        std::fprintf(stderr, "usage: %s PROGRAM\n", argv[0]); 
+        return 2;
+    }
+    load_dump(program);
     reset();
     for (;;) {
-        if (instret >= MAX_INSTR) {
+        if (instret >= max_instr) {
             std::fprintf(stderr, "LIMIT at pc=0x%08x\n", r[15]);
             std::exit(254);
         }
