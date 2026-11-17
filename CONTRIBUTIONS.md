@@ -9,3 +9,15 @@
 
 - **CP1:** I converted my Count and Sum program from RARS to Thumb assembly and added the dump file.
 - **CP2:** I added the code for arithmetic, logic, shifts, comparisons, and branches, including `BL`, `BX`, and `BLX`. I also wrote helper functions to update the flags and check the branch conditions. I put my instruction code in `execute_member_b()` and called it from `step()`.
+
+### Anas Babutain - Member C
+
+CP1: 
+- I wrote the sum_even howework function in Thumb Assembly, modified it so it can read an array and print the sum of even numbers.
+- I implemented the parsing options function, which assigns values to the options (disasm, trace, max_instr, etc.) based on the arguments passed in the command line
+
+CP2:
+- I added the code for the trace functionality, used MemWrite struct to store and record memory writes per instruction and trace them correctly throughout the program, also used bubble sort to sort the addresses of memory write in ascending order. 
+- I implemented SVC PUTHEX, GETCHAR and GETINT, and managed their edge cases.
+- Initialized the stack pointer to have its least two significant bits to be set to 0
+- 
