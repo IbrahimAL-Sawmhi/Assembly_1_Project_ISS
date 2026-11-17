@@ -451,7 +451,16 @@ void svc(int n)
 
     case 0x13: std::printf("0x%08X", r[0]); break;      /* PUTHEX*/
     case 0x14: {                                 /* GETCHAR*/
-        int ch = std::getchar();            // getchar reutrns 0 to 255 for characters, and -1 to flag end of file (the constant EOF)
+        int ch = std::getchar();
+        if (ch == '\r') {
+
+            int next_ch = std::getchar();
+            if (next_ch == '\n') {
+                ch = '\n';
+            } else {
+                if (next_ch != EOF) std::ungetc(next_ch, stdin);
+            }
+        }
         if (ch == EOF) {
             r[0] = -1;
         } else {
