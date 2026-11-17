@@ -2,3 +2,5 @@ iss.exe
 *.o
 RV32I_to_Thumb/
 trace_fact.txt
+trace.txt
+sum_even.dump
