@@ -207,8 +207,168 @@ data processing and branch instructions
 some edits inside the step function
 */
 
-void svc(int n)
+// Return false so step() can pass other instructions to the team handlers.
+bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
+                      uint32_t &next)
 {
+    // BL: two halfwords. Reconstruct the signed 25-bit byte offset.
+    if ((hw & 0xF800u) == 0xF000u && (hw2 & 0xD000u) == 0xD000u) {
+        const uint32_t s = (hw >> 10) & 1u;
+        const uint32_t j1 = (hw2 >> 13) & 1u;
+        const uint32_t j2 = (hw2 >> 11) & 1u;
+        const uint32_t i1 = 1u ^ (j1 ^ s);
+        const uint32_t i2 = 1u ^ (j2 ^ s);
+        const uint32_t offset = (s << 24) | (i1 << 23) | (i2 << 22) |
+                                ((hw & 0x3FFu) << 12) |
+                                ((hw2 & 0x7FFu) << 1);
+        r[14] = (pc + 4u) | 1u;
+        next = pc + 4u + signed_field(offset, 25);
+        return true;
+    }
+
+    // Immediate LSL, LSR, ASR. LSL #0 also implements low-register MOVS.
+    if ((hw & 0xE000u) == 0 && (hw & 0x1800u) != 0x1800u) {
+        const unsigned op = (hw >> 11) & 3u;
+        const unsigned rm = (hw >> 3) & 7u;
+        const unsigned rd = hw & 7u;
+        unsigned amount = (hw >> 6) & 31u;
+
+        if (op != 0 && amount == 0) {
+            amount = 32;
+        }
+
+        const shift kinds[] = {shift::Lsl, shift::Lsr, shift::Asr};
+        r[rd] = shift_with_flags(kinds[op], r[rm], amount);
+        return true;
+    }
+
+    if ((hw & 0xF800u) == 0x1800u) {
+        const unsigned rd = hw & 7u;
+        const unsigned rn = (hw >> 3) & 7u;
+        const unsigned field = (hw >> 6) & 7u;
+        const uint32_t rhs = (hw & 0x0400u) ? field : r[field];
+
+        if (hw & 0x0200u) {
+            r[rd] = add_with_carry(r[rn], ~rhs, 1);
+        } else {
+            r[rd] = add_with_carry(r[rn], rhs, 0);
+        }
+        return true;
+    }
+
+    if ((hw & 0xE000u) == 0x2000u) {
+        const unsigned rd = (hw >> 8) & 7u;
+        const uint32_t imm = hw & 0xFFu;
+
+        switch ((hw >> 11) & 3u) {
+        case 0://MOVS
+            r[rd] = imm;
+            set_nz(r[rd]);
+            break;
+        case 1://CMP
+            add_with_carry(r[rd], ~imm, 1);                   
+            break;
+        case 2://ADDS
+            r[rd] = add_with_carry(r[rd], imm, 0);            
+            break;
+        case 3://SUBS
+            r[rd] = add_with_carry(r[rd], ~imm, 1);          
+            break;
+        default: break;
+        }
+        return true;
+    }
+
+    if ((hw & 0xFC00u) == 0x4000u) {
+        const unsigned rd = hw & 7u;
+        const unsigned rm = (hw >> 3) & 7u;
+        const uint32_t x = r[rd];
+        const uint32_t y = r[rm];
+        const unsigned amount = y & 0xFFu;
+
+        switch ((hw >> 6) & 15u) {
+        case 0x0: r[rd] = x & y; set_nz(r[rd]); break;//ANDS
+        case 0x1: r[rd] = x ^ y; set_nz(r[rd]); break;//EORS
+        case 0x2: r[rd] = shift_with_flags(shift::Lsl, x, amount); break;
+        case 0x3: r[rd] = shift_with_flags(shift::Lsr, x, amount); break;
+        case 0x4: r[rd] = shift_with_flags(shift::Asr, x, amount); break;
+        case 0x5: r[rd] = add_with_carry(x, y, C); break;//ADCS
+        case 0x6: r[rd] = add_with_carry(x, ~y, C); break;//SBCS
+        case 0x7: r[rd] = shift_with_flags(shift::Ror, x, amount); break;
+        case 0x8: set_nz(x & y); break;//TST
+        case 0x9: r[rd] = add_with_carry(0, ~y, 1); break;// RSBS
+        case 0xA: add_with_carry(x, ~y, 1); break;// CMP
+        case 0xB: add_with_carry(x, y, 0); break;//CMN
+        case 0xC: r[rd] = x | y; set_nz(r[rd]); break;//ORRS
+        case 0xD: r[rd] = x * y; set_nz(r[rd]); break;//MULS
+        case 0xE: r[rd] = x & ~y; set_nz(r[rd]); break;//BICS
+        case 0xF: r[rd] = ~y; set_nz(r[rd]); break;//MVNS
+        }
+        return true;
+    }
+// High-register ADD, CMP, MOV and register branches BX/BLX.
+    if ((hw & 0xFC00u) == 0x4400u) {
+        const unsigned op = (hw >> 8) & 3u;
+        const unsigned rd = (hw & 7u) | ((hw >> 4) & 8u);
+        const unsigned rm = (hw >> 3) & 15u;
+        const uint32_t source = read_operand(rm);
+
+        switch (op) {
+        case 0: //ADD                                           
+            write_alu_result(rd, read_operand(rd) + source, next);
+            break;
+        case 1: //CMP                                              
+            add_with_carry(read_operand(rd), ~source, 1);
+            break;
+        case 2:// MOV                                              
+            write_alu_result(rd, source, next);
+            break;
+        case 3:// BX or BLX                                             
+            if (hw & 7u) fault("UNDEFINED");
+            if ((source & 1u) == 0) fault("INVSTATE");
+             // BLX
+            if (hw & 0x0080u) r[14] = (pc + 2u) | 1u;                     
+
+            next = source & ~1u;
+            break;
+        }
+        return true;
+    }
+
+    // ADR Rd, label or ADD Rd, SP, #imm. The offset is scaled by four.
+    if ((hw & 0xF000u) == 0xA000u) {
+        const unsigned rd = (hw >> 8) & 7u;
+        const uint32_t base = (hw & 0x0800u) ? r[13] : ((pc + 4u) & ~3u);
+        r[rd] = base + ((hw & 0xFFu) << 2);
+        return true;
+    }
+
+    // ADD SP, #imm or SUB SP, #imm.
+    if ((hw & 0xFF00u) == 0xB000u) {
+        const uint32_t offset = (hw & 0x7Fu) << 2;
+        const uint32_t value = (hw & 0x0080u) ? r[13] - offset
+                                              : r[13] + offset;
+        write_alu_result(13, value, next);
+        return true;
+    }
+
+    // Conditional B. Condition E is undefined. Condition F is SVC.
+    if ((hw & 0xF000u) == 0xD000u) {
+        const unsigned cond = (hw >> 8) & 15u;
+        if (cond == 0xEu) fault("UNDEFINED");
+        if (cond == 0xFu) return false;
+        if (condition_passed(cond)) next = pc + 4u + signed_field(hw & 0xFFu, 8) * 2;
+        return true;
+    }
+    //unconditional B uses a signed 11-bit halfword
+    if ((hw & 0xF800u) == 0xE000u) {
+        next = pc + 4u + signed_field(hw & 0x7FFu, 11) * 2;
+        return true;
+    }
+    return false;
+}
+
+void svc(int n) {
     switch (n) {
     case 0x00: std::exit(r[0] & 0xFF);                               /* EXIT    */
     case 0x10: std::putchar(r[0] & 0xFF); break;                     /* PUTCHAR */
@@ -222,52 +382,44 @@ void svc(int n)
 }
 
 
+//kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
+
 /* Execute one instruction. r[15] holds the address of the current
    instruction; an instruction that reads pc must see r[15] + 4. */
-void step()
-{
-    uint32_t pc = r[15];
-    uint32_t hw = read_mem(pc, 2);
-    uint32_t next = pc + 2;
+void step() {
+    const uint32_t pc = r[15];            // Address of this instruction
+    const uint32_t hw = read_mem(pc, 2);  // Read the first 16 bits
+    uint32_t next = pc + 2u;             // Default for a 16-bit instruction
 
-    if ((hw >> 11) >= 0x1D) {                     /* 11101, 11110, 11111: 32-bit */
-        uint32_t hw2 = read_mem(pc + 2, 2);
-        (void)hw2;
-        next = pc + 4;
-        fault("UNDEFINED");                       /* TODO: BL, from hw and hw2 */
+    if ((hw >> 11) >= 0x1Du) {
+        const uint32_t hw2 = read_mem(pc + 2u, 2);
+        next = pc + 4u;
+
+        if (!execute_member_b(hw, hw2, pc, next)) {
+            fault("UNDEFINED");
+        }
     }
-    else if ((hw & 0xF800) == 0x2000) {           /* MOVS Rd, #imm8 */
-        int rd = (hw >> 8) & 7;
-        r[rd] = hw & 0xFF;
-        set_nz(r[rd]);
+    else if ((hw & 0xFF00u) == 0xDF00u) {
+        // SVC uses the lowest 8 bits as the service number.
+        svc(hw & 0xFFu);
     }
-    else if ((hw & 0xF800) == 0xE000) {           /* B label (unconditional) */
-        int32_t off = hw & 0x7FF;
-        if (off & 0x400) off -= 0x800;            /* sign-extend 11 bits */
-        next = pc + 4 + off * 2;
-    }
-    else if ((hw & 0xFF00) == 0xDF00) {           /* SVC #imm8 */
-        svc(hw & 0xFF);
-    }
-    /* TODO: the other instructions in section 4 of the handout */
-    else {
+    else if (!execute_member_b(hw, 0, pc, next)) {
+        // In the merged version, try the team's other handlers here.
         fault("UNDEFINED");
     }
 
-    r[15] = next;
-    instret++;
-    /* TODO: write a trace line here when --trace is given (section 6) */
+    r[15] = next;  // Move to the next instruction
+    ++instret;  
 }
 
 } // namespace
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
     /* TODO: parse the options in section 6 */
     if (argc != 2) { std::fprintf(stderr, "usage: %s PROGRAM\n", argv[0]); return 2; }
     load_dump(argv[1]);
     reset();
-    for (;;) {
+    for (;;){
         if (instret >= MAX_INSTR) {
             std::fprintf(stderr, "LIMIT at pc=0x%08x\n", r[15]);
             std::exit(254);
