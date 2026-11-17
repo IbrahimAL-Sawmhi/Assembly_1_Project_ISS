@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <array>
+#include <string>
 
 namespace {
 
@@ -13,6 +14,8 @@ constexpr uint32_t ROM_SIZE  = 1u << 20;              /* 1 MB   */
 constexpr uint32_t RAM_BASE  = 0x20000000u;
 constexpr uint32_t RAM_SIZE  = 256u << 10;            /* 256 KB */
 constexpr uint64_t MAX_INSTR = 100000000ull;
+
+
 
 std::array<uint8_t, ROM_SIZE> rom{};
 std::array<uint8_t, RAM_SIZE> ram{};
@@ -41,6 +44,9 @@ MemWrite mem_writes[16];
 int num_mem_writes = 0;
 
 
+
+uint32_t text_start = 0;
+uint32_t text_end = 0;
 
 [[noreturn]] void fault(const char *kind)
 {
@@ -97,12 +103,32 @@ void load_dump(const char *path)
     if (!f) { std::perror(path); std::exit(253); }
 
     char line[256];
+
+    bool inside_text = false; //
+    bool started = false;
+
     while (std::fgets(line, sizeof line, f)) {
         
         char *s = line;
         while (*s == ' ') s++;
+
+        std::string text_line(s); // this will create a c++ string from current line using the pointer s
+        if(text_line.find("Hex dump of section") == 0) // 0 means it is found
+        {
+            inside_text = (text_line.find("'.text'") != std::string::npos);
+            continue; // we continure because we do not want to process section headers
+        }
+
         
         if (std::strncmp(s, "0x", 2) != 0) continue;     /* headers, blank lines */
+        uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16)); // 16 means interpret the number using base 16
+
+        if(inside_text && !started) //
+        {
+            text_start = addr;
+            started = true;
+        }
+    
         
         uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16));
         s++;                                             /* the space after the address */
@@ -113,9 +139,15 @@ void load_dump(const char *path)
             if (std::sscanf(s + i, "%2x", &byte) != 1) break;
             uint8_t *p = mem_ptr(addr++);
             if (!p) { std::fprintf(stderr, "load error\n"); std::exit(253); }
-            *p = static_cast<uint8_t>(byte);
+            *p = static_cast<uint8_t>(byte); // writing the bytes
+
+            
             i += 2;
         }
+        if(inside_text)
+            {
+                text_end = addr; //
+            }
     }
     std::fclose(f);
 }
@@ -168,6 +200,648 @@ void svc(int n)
     /* TODO: the other services in section 5 of the handout */
     default:   fault("UNDEFINED");
     }
+}
+
+//
+
+
+const char* reg_name(int r)
+{
+    const char* names[16] =
+    {
+        "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7",
+        "r8", "r9", "r10", "r11", "r12", "sp", "lr", "pc"
+    };
+    return (r>= 0 && r < 16) ? names[r] : "?";
+    
+}
+
+const char* cond_names[14] = 
+{
+    "eq", "ne", "cs", "cc", "mi", "pl","vs","vc", "hi", "ls", "ge", "lt", "gt" ,"le"
+};
+//
+void disasm()
+{
+    uint32_t pc = text_start;
+
+    while(pc < text_end)
+    {
+        uint16_t hw = read_mem(pc, 2);
+
+        // 32-bit BL <label>
+        if((hw & 0xF800) == 0xF000 && pc +2 < text_end) // pc +2 is like a guard to not read after text
+        {
+            uint16_t hw2 = read_mem(pc+2,2);
+            if((hw2 & 0xD000) == 0xD000)
+            {
+                uint32_t S = (hw >> 10) & 0x1;
+                uint32_t imm10 = hw & 0X3FF;
+                uint32_t J1    = (hw2  >> 13) & 0x1;
+                uint32_t J2    = (hw2 >> 11) & 0x1;
+                uint32_t imm11 = hw2 & 0x7FF;
+                uint32_t I1    = ~(J1 ^ S) & 0x1;
+                uint32_t I2    = ~(J2 ^ S ) & 0x1;
+
+                int32_t off = (int32_t) ((S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1)); // int32_t  is guaranteed to be exaclty 32 bit signed.
+                if(S) off = off | 0xFE000000; //this will sign extend 25 bits to 32 bits
+
+                uint32_t target = (pc +4 ) +off;
+                std::printf("%08x: %04x %04x\tbl\t%x\n", pc, hw, hw2, target);
+                pc +=4;
+                continue; // to skip pc += 2 at the bottom.
+
+               
+            }
+        }
+
+
+        
+
+        if((hw & 0xFE00) == 0x1800) // ADDS <Rd>,<Rn>,<Rm>  T1
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw  >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tadds\t%s, %s, %s\n", pc, hw, reg_name(rd), reg_name(rn), reg_name(rm));
+        }
+
+         else if((hw & 0xFF00) == 0x4400) // ADD <Rdn>,<Rm>  T2
+        {
+            int dn = (hw >> 7) & 0x1;
+            int rm = (hw  >> 3) & 0xF;
+            int rdn = (dn << 3) | (hw & 0x7);
+            std::printf("%08x: %04x     \tadd\t%s, %s\n",   pc, hw, reg_name(rdn), reg_name(rm));
+        }
+
+        else if((hw & 0xF800) == 0x3000) //ADDS <Rdn>, #<imm8>
+        {
+            int rdn = (hw >> 8) & 0x7;
+            int imm8 = hw & 0xFF;
+            std::printf("%08x: %04x     \tadds\t%s, #%d\n", pc, hw, reg_name(rdn), imm8);
+        }
+        
+        else if((hw & 0xFE00) == 0x1C00) // ADDS <Rd>, <Rn>, #<imm3>
+        {
+            int imm3 = (hw >> 6) & 0x7;
+            int rn = (hw  >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tadds\t%s, %s, #%d\n",   pc, hw, reg_name(rd), reg_name(rn), imm3);
+        }
+        
+        else if ((hw & 0xF800) == 0xA800) // ADD <Rd>, SP, #<imm8>
+         {
+          int rd   = (hw >> 8) & 0x7;             
+          int imm8 = (hw & 0xFF) << 2;           
+          std::printf("%08x: %04x     \tadd\t%s, sp, #%d\n",   pc, hw, reg_name(rd), imm8);
+       }
+
+        else if ((hw & 0xFF80) == 0xB000) //ADD SP, SP, #<imm7> T2
+         {
+         int imm7 = (hw & 0x7F) << 2;          
+         std::printf("%08x: %04x     \tadd\tsp, #%d\n",    pc, hw, imm7);
+        }
+
+
+        else if ((hw & 0xF800) == 0xA000)// ADR <Rd>, <label> / ADD <Rd>, PC, #<imm8>
+        {
+         int rd   = (hw >> 8) & 0x7;            
+         int imm8 = (hw & 0xFF) << 2;            
+         std::printf("%08x: %04x     \tadd\t%s, pc, #%d\n",   pc, hw, reg_name(rd), imm8);
+         }
+
+
+         else if((hw & 0xFE00) == 0x1E00) // 1. SUBS <Rd>, <Rn>, #<imm3> T1
+         {
+            int imm3 = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rd = (hw & 0x7);
+            std::printf("%08x: %04x     \tsubs\t%s, %s, #%d\n", pc, hw, reg_name(rd), reg_name(rn), imm3);
+         }
+         
+        
+         else if((hw & 0xF800) == 0x3800)  //  SUBS <Rdn>, #<imm8>
+         {
+            int rdn = (hw >> 8) & 0x7;
+            int imm8 = hw & 0xFF;
+            std::printf("%08x: %04x     \tsubs\t%s, #%d\n",   pc, hw, reg_name(rdn), imm8);
+         }
+
+         else if ((hw & 0xFE00) == 0x1A00)  // SUBS <Rd>, <Rn>, <Rm>
+         {
+            int rm = (hw >> 6) & 0x7;      
+            int rn = (hw >> 3) & 0x7;       
+            int rd = hw & 0x7;          
+            std::printf("%08x: %04x     \tsubs\t%s, %s, %s\n", pc, hw, reg_name(rd), reg_name(rn), reg_name(rm));
+        }
+         
+        else if ((hw  & 0xFF80) == 0xB080) // SUB SP, SP, #<imm7>
+        {
+            int imm7 = (hw & 0x7F) << 2;
+            std::printf("%08x: %04x     \tsub\tsp, #%d\n",  pc, hw, imm7);
+        }
+
+
+       else if((hw & 0xF800) == 0x0000) // LSLS <Rd>, <Rm>, #<imm5>
+       {
+        int imm5 = (hw >> 6) & 0x1F;
+        int rm = (hw >> 3) & 0x7;
+        int rd = hw &0x7;
+        if(imm5 ==0)
+        {
+                std::printf("%08x: %04x     \tmovs\t%s, %s\n",pc, hw, reg_name(rd), reg_name(rm));
+        }
+        else
+        {
+            std::printf("%08x: %04x     \tlsls\t%s, %s, #%d\n",pc, hw, reg_name(rd), reg_name(rm), imm5);
+        }
+        
+       }
+
+       else if ((hw & 0xF800) == 0x0800) // LSRS <Rd>, <Rm>, #<imm5>
+       {
+        int imm5 = (hw >> 6) & 0x1F; 
+        int sh   = (imm5 == 0) ? 32 : imm5;
+        int rm =  (hw >> 3) & 0x7;
+        int rd = hw & 0x7;
+       std::printf("%08x: %04x     \tlsrs\t%s, %s, #%d\n", pc, hw, reg_name(rd), reg_name(rm), sh);
+       }
+
+       else if ((hw & 0xFFC0) == 0x4100) // ASRS <Rdn>, <Rm>
+       {
+        int rm = (hw >> 3) & 0x7;
+        int rdn = hw & 0x7;
+        std::printf("%08x: %04x     \tasrs\t%s, %s\n",  pc, hw, reg_name(rdn), reg_name(rm));
+       }
+
+
+       else if((hw & 0xF800) == 0x1000)  // ASRS <Rd>, <Rm>, #<imm5>
+        {
+            int imm5 = (hw >> 6) & 0x1F;
+            int shift= (imm5 == 0 ) ? 32 : imm5;
+            int rm = (hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tasrs\t%s, %s, #%d\n", pc, hw, reg_name(rd), reg_name(rm), shift);
+        }
+
+
+        else if((hw & 0xFFC0) == 0x4080) // LSLS <Rdn>, <Rm>
+
+        {
+            int rm = (hw >> 3) & 0x7;
+            int rdn = hw & 0x7;
+            std::printf("%08x: %04x     \tlsls\t%s, %s\n", pc, hw, reg_name(rdn), reg_name(rm));
+        }
+        
+
+        else if((hw & 0xFFC0) == 0x40C0) // LSRS <Rdn>, <Rm>
+        {
+            int rm = (hw >> 3) & 0x7;
+            int rdn = hw & 0x7;
+            std::printf("%08x: %04x     \tlsrs\t%s, %s\n", pc, hw, reg_name(rdn), reg_name(rm));
+        }
+
+
+        else if ((hw & 0xF800) == 0xE000) // B <label> (unconditional)
+        {
+          int32_t off = hw & 0x7FF;
+           if (off & 0x400) off -= 0x800; // sign-extend 11 bits
+          uint32_t target = (pc + 4) + (off * 2);
+          std::printf("%08x: %04x     \tb\t%x\n", pc, hw, target);
+        }
+
+
+       else if ((hw & 0xFFC0) == 0x43C0)  // MVNS <Rd>, <Rm>
+        {
+         int rm = (hw >> 3) & 0x7;       
+         int rd = hw & 0x7;           
+          std::printf("%08x: %04x     \tmvns\t%s, %s\n",pc, hw, reg_name(rd), reg_name(rm));
+         }
+
+         else if ((hw & 0xFFC0) == 0x4000)  // ANDS <Rdn>, <Rm>
+         {
+            int rm = (hw >> 3) & 0x7;
+            int rdn = hw& 0x7;
+            std::printf("%08x: %04x     \tands\t%s, %s\n", pc, hw, reg_name(rdn), reg_name(rm));
+         }
+
+         else if((hw & 0xFFC0) == 0x4300) //ORRS <Rdn>, <Rm>
+         {
+            int rm= (hw >> 3 ) & 0x7;
+            int rdn = hw & 0x7;
+            std::printf("%08x: %04x     \torrs\t%s, %s\n",pc, hw, reg_name(rdn), reg_name(rm));
+         }
+
+         else if((hw & 0xFFC0) == 0x4040) //EORS <Rdn>, <Rm>
+         {
+            int rm = (hw >> 3) & 0x7;
+            int rdn = hw & 0x7;
+            std::printf ("%08x: %04x     \teors\t%s, %s\n", pc, hw, reg_name(rdn), reg_name(rm));
+
+         }
+
+         else if((hw & 0xFFC0) == 0x4340) // MULS <Rdm>, <Rn>, <Rdm>
+         {
+            int rn = (hw >> 3) & 0x7;
+            int rdm = hw & 0x7;
+            std::printf("%08x: %04x     \tmuls\t%s, %s\n",pc, hw, reg_name(rdm), reg_name(rn));
+         }
+
+
+         else if ((hw & 0xFFC0) == 0x4140) // ADCS <Rdn>, <Rm>
+         {
+            int rm = (hw >> 3) & 0x7;
+            int rdn = hw & 0x7;
+            std::printf("%08x: %04x     \tadcs\t%s, %s\n",pc, hw, reg_name(rdn), reg_name(rm));
+         }
+
+         else if((hw & 0xFFC0) == 0x4180) // SBCS <Rdn>, <Rm>
+
+         {
+            int rm = (hw  >> 3) & 0x7;
+            int rdn = hw & 0x7;
+            std::printf("%08x: %04x     \tsbcs\t%s, %s\n", pc, hw, reg_name(rdn), reg_name(rm));
+         }
+
+         else if((hw & 0xFFC0) == 0x4240) // RSBS <Rd>, <Rn>
+         {
+            int rn = (hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \trsbs\t%s, %s\n",pc, hw, reg_name(rd), reg_name(rn));
+         }
+ 
+         else if((hw & 0xFFC0) == 0x4380)  // BICS <Rdn>, <Rm>
+         {
+            int rm = (hw  >> 3) & 0x7;
+            int rdn = hw & 0x7;
+            std::printf("%08x: %04x     \tbics\t%s, %s\n",pc, hw, reg_name(rdn), reg_name(rm));
+         }
+
+         else if((hw & 0xFFC0) == 0x4200) //TST <Rn>, <Rm>  computes Rn & Rm and updates N and Z flags
+         {
+            int rm = (hw >> 3) & 0x7;
+            int rn = hw & 0x7;
+            std::printf("%08x: %04x     \ttst\t%s, %s\n", pc, hw, reg_name(rn), reg_name(rm));
+         }
+
+         else if((hw & 0xFFC0) == 0x42C0) //CMN <Rn>, <Rm>
+         {
+            int rm = (hw >> 3) & 0x7;
+            int rn = hw & 0x7;
+            std::printf("%08x: %04x     \tcmn\t%s, %s\n",pc, hw, reg_name(rn), reg_name(rm));
+         }
+
+         else if((hw & 0xFFC0) == 0x41C0) // RORS <Rdn>, <Rm>
+         {
+            int rm = (hw >> 3) & 0x7;
+            int rdn = hw &0x7;
+            std::printf("%08x: %04x     \trors\t%s, %s\n", pc, hw, reg_name(rdn), reg_name(rm));
+         }
+
+        else if ((hw & 0xFFC0) == 0x4280) // CMP <Rn>, <Rm>
+        {
+            int rm = (hw >> 3) & 7;
+            int rn = hw & 7;
+            std::printf("%08x: %04x     \tcmp\t%s, %s\n", pc, hw, reg_name(rn), reg_name(rm));
+
+        } 
+
+        else if((hw & 0xFF00) == 0x4500) // CMP <Rn>, <Rm> (T2 high registers)
+        {
+             int n  = (hw >> 7) & 0x1;
+             int rm = (hw >> 3) & 0xF;
+             int rn = (n << 3) | (hw & 0x7);
+            std::printf("%08x: %04x     \tcmp\t%s, %s\n", pc, hw, reg_name(rn), reg_name(rm));
+        }
+        
+        
+        else if((hw & 0xFFC0) == 0xB200 ) // SXTH <Rd>, <Rm>
+        {
+            int rm = (hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tsxth\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+        }
+
+        else if((hw & 0xFFC0) == 0xB240)  // SXTB <Rd>, <Rm>
+        {
+            int rm = ( hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tsxtb\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+
+        }
+
+        else if((hw & 0xFFC0) == 0xB2C0) // UXTB <Rd>, <Rm>
+        {
+            int rm = (hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tuxtb\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+        }
+
+        else if((hw & 0xFFC0) == 0xBA00) // REV <Rd>, <Rm>
+        {
+            int rm = (hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \trev\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+        }
+
+        else if((hw & 0xF800) == 0x6800) // LDR <Rt>, [<Rn>, #<imm5>] 
+        {
+            int imm5 = ((hw >> 6) & 0x1F) << 2;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tldr\t%s, [%s, #%d]\n", pc, hw, reg_name(rt), reg_name(rn), imm5);
+        }
+
+        else if((hw & 0xF800) == 0x9800)  // LDR <Rt>, [SP, #<imm8>]
+        {
+            int rt = (hw >> 8) & 0x7;
+            int imm8 = (hw & 0xFF) << 2;
+            std::printf("%08x: %04x     \tldr\t%s, [sp, #%d]\n", pc, hw, reg_name(rt), imm8);
+        }
+
+        else if ((hw & 0xFE00) == 0x5800) // LDR <Rt>, [<Rn>, <Rm>]
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >>3) & 0x7;
+            int rt = hw & 0x7;;
+            std::printf("%08x: %04x     \tldr\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+        }
+
+        else if ((hw & 0xFE00) == 0x5A00) // LDRH <Rt>, [<Rn>, <Rm>] (register offset)
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tldrh\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+        }
+
+        else if ((hw & 0xFE00) == 0x5C00) // LDRB <Rt>, [<Rn>, <Rm>] (register offset)
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tldrb\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+        }
+
+        else if((hw & 0xF800) == 0x8800)  // LDRH <Rt>, [<Rn>, #<imm5>]
+        {
+            int imm5 = ((hw >> 6) & 0x1F ) << 1;
+            int rn   = (hw >> 3) & 0x7;
+            int rt   = hw & 0x7;
+
+            std::printf("%08x: %04x     \tldrh\t%s, [%s, #%d]\n", pc, hw, reg_name(rt), reg_name(rn), imm5);
+        }
+
+        
+        else if ((hw & 0xF800) == 0x4800) // LDR <Rt>, [PC, #<imm8>]
+        {
+            int rt   = (hw >> 8) & 0x7;
+            int imm8 = (hw & 0xFF) << 2;
+            std::printf("%08x: %04x     \tldr\t%s, [pc, #%d]\n", pc, hw, reg_name(rt), imm8);
+        }
+
+        else if((hw & 0xFE00) == 0x5600)  // LDRSB <Rt>, [<Rn>, <Rm>]
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tldrsb\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+
+        }
+
+
+
+        else if((hw & 0xFE00) == 0x5E00)  // LDRSH <Rt>, [<Rn>, <Rm>]
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw &0x7;
+            std::printf("%08x: %04x     \tldrsh\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+
+        }
+
+        else if((hw & 0xFFC0) == 0xB280)  // UXTH <Rd>, <Rm>
+        {
+            int rm = (hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tuxth\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+
+        }
+
+
+        else if((hw & 0xFF87) == 0x4780)  // BLX <Rm>
+        {
+            int rm   = (hw >> 3) & 0xF;
+            std::printf("%08x: %04x     \tblx\t%s\n", pc, hw, reg_name(rm));
+        }
+        
+
+        else if((hw & 0xFF00) == 0xDF00)  // SVC #<imm8>
+        {
+            int imm8 = hw & 0xFF;
+            std::printf("%08x: %04x     \tsvc\t%d\n", pc, hw, imm8);
+        }
+
+        else if (hw == 0xBF00) // NOP
+        {
+            std::printf("%08x: %04x     \tnop\n", pc, hw);
+        }
+
+
+        else if((hw & 0xF800) == 0x6000) // STR <Rt>, [<Rn>, #<imm5>]
+        {
+            int imm5 = ((hw >> 6) & 0x1F) << 2;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tstr\t%s, [%s, #%d]\n", pc, hw, reg_name(rt), reg_name(rn), imm5);
+        }
+
+
+        else if ((hw & 0xF800) == 0x9000) // STR <Rt>, [SP, #<imm8>] 
+        {
+          int rt   = (hw >> 8) & 0x7;
+          int imm8 = (hw & 0xFF) << 2;
+          std::printf("%08x: %04x     \tstr\t%s, [sp, #%d]\n", pc, hw, reg_name(rt), imm8);
+        }
+
+        else if ((hw & 0xFE00) == 0x5000) // STR <Rt>, [<Rn>, <Rm>]
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tstr\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+        } 
+
+
+        else if((hw & 0xF800) == 0x8000)  // STRH <Rt>, [<Rn>, #<imm5>]
+        {
+            int imm5 = ((hw  >> 6) & 0x1F) << 1;
+            int rn   = (hw >> 3 ) & 0x7;
+            int rt   = hw & 0x7;
+            std::printf("%08x: %04x      \tstrh\t%s, [%s, #%d]\n", pc, hw, reg_name(rt), reg_name(rn), imm5);
+        }
+
+        else if ((hw & 0xFE00) == 0x5200)  // STRH <Rt>, [<Rn>, <Rm>]
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) &  0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tstrh\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+        }
+
+
+        else if ((hw & 0xF800) == 0x7000) // STRB <Rt>, [<Rn>, #<imm5>]
+        {
+            int imm5 = (hw >> 6) & 0x1F;
+            int rn   = (hw >> 3) & 0x7;
+            int rt   = hw & 0x7;
+            std::printf("%08x: %04x     \tstrb\t%s, [%s, #%d]\n", pc, hw, reg_name(rt), reg_name(rn), imm5);
+        }
+
+        else if((hw & 0xFE00) == 0x5400)  // STRB <Rt>, [<Rn>, <Rm>]
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            std::printf("%08x: %04x     \tstrb\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
+        }
+
+        else if((hw &0xFE00) == 0xB400)  // PUSH <registers>
+        {
+                std::printf("%08x: %04x     \tpush\t{", pc, hw);
+                bool first = true;
+                for(int i =0 ; i < 8; i++) // The list register is 8 bits, so if a bit is one this means prints that register.
+                {
+                    if(hw & ( 1 << i))
+                    {
+                        std::printf("%s%s", first ? "" : ", ", reg_name(i));
+                        first = false;
+                    }
+                }
+
+                if(hw & (1<<8)) // this is for bit number M, if it is one print lr if zero dont.
+                {
+                    std::printf("%slr", first ? "" : ", ");
+                }
+                std::printf("}\n");
+
+        }
+
+        else if((hw & 0xFE00) == 0xBC00) // POP {<registers>}
+        {
+                std::printf("%08x: %04x     \tpop\t{", pc, hw);
+                bool first = true;
+                for (int i = 0; i < 8; i++) 
+                {
+                if (hw & (1 << i)) 
+                   {
+                    std::printf("%s%s", first ? "" : ", ", reg_name(i));
+                    first = false;
+                   }
+                }
+
+            if (hw & (1 << 8)) { 
+                std::printf("%spc", first ? "" : ", ");
+            }
+            std::printf("}\n");
+        }
+
+        else if((hw & 0xF800) == 0xC000)// STMIA <Rn>!, {<registers>}
+        {
+            int rn = (hw  >> 8) & 0x7;
+            std::printf("%08x: %04x     \tstmia\t%s!, {", pc, hw, reg_name(rn));
+            bool first = true;
+           for (int i = 0; i < 8; i++)
+            {
+                 if (hw & (1 << i)) 
+                 {
+                 std::printf("%s%s", first ? "" : ", ", reg_name(i));
+                 first = false;
+                }
+            }
+              std::printf("}\n");
+        }
+
+        else if((hw & 0xF800) == 0xC800)  // LDMIA <Rn>!, {<registers>}
+        {
+            int rn = (hw >> 8) & 0x7;
+            std::printf("%08x: %04x     \tldmia\t%s!, {", pc, hw, reg_name(rn));
+             bool first = true;
+             for (int i = 0; i < 8; i++)
+              {
+                  if (hw & (1 << i))
+                   {
+                  std::printf("%s%s", first ? "" : ", ", reg_name(i));
+                  first = false;
+                  }
+              }
+              std::printf("}\n");
+        }
+
+        else if ((hw & 0xF800) == 0x2800) // CMP <Rn>, #<imm8>
+        {
+            int rn = (hw >> 8) & 7;
+            int imm8 = hw & 0xFF;
+            std::printf("%08x: %04x     \tcmp\t%s, #%d\n", pc, hw, reg_name(rn), imm8);
+        }
+
+        else if ((hw & 0xF800) == 0x7800) // LDRB <Rt>, [<Rn>, #<imm5>]
+        {
+            int imm5 = (hw  >> 6) & 0x1F;
+            int rn = (hw  >> 3) & 7;
+            int rt = hw & 7;
+            std::printf("%08x: %04x     \tldrb\t%s, [%s, #%d]\n", pc, hw, reg_name(rt), reg_name(rn), imm5);
+        }
+
+
+        else if ((hw & 0xFF00) == 0x4600) // MOV <Rd>, <Rm>
+        {
+            int d = (hw >> 7) & 1; // d = 0 means low registers r0-r7, d = 1 means high registers r8-r15
+            int rm = (hw >> 3) & 0xF; 
+            int rd = (d << 3) | (hw & 7);
+             std::printf("%08x: %04x     \tmov\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+        }
+
+        else if((hw & 0xF800) == 0x2000) // MOVS <Rd>, #<imm8>
+        {
+            int rd = (hw >> 8) & 0x7;
+            int imm8 = hw & 0xFF;
+            std::printf("%08x: %04x     \tmovs\t%s, #%d\n", pc, hw, reg_name(rd), imm8);
+        }
+
+        else if (( hw & 0xFF87) == 0x4700) // BX <Rm>
+        {
+            int rm = (hw >> 3) & 0xF;
+            std::printf("%08x: %04x      \tbx\t%s\n", pc, hw, reg_name(rm));
+
+        }   
+
+        else if( (hw & 0xF000) == 0xD000 && ((hw >> 8) & 0xF) < 14) // B<cond> <lable>
+        {
+
+            int cond = (hw >> 8) & 0xF;
+            int32_t off = hw & 0xFF;
+            if(off & 0x80) off =  off - 0x100; //if bit 7 is 1 , then off is a negative 8_bit two's complemented, so we subtract 0x100 to make it in its tru negative value.
+            uint32_t target = pc +4 + (off*2);
+            std::printf("%08x: %04x     \tb%s\t%x\n", pc, hw, cond_names[cond], target);
+        }
+
+
+        
+        else
+        {
+            std::printf("%08x: %04x     \t.short\t0x%04x\n", pc, hw, hw);
+
+        }
+
+            pc +=2;
+
+        }
+
+
+
+    
+
 }
 
 /* Execute one instruction. r[15] holds the address of the current
@@ -259,6 +933,7 @@ void step()
         if (off & 0x400) off -= 0x800;            /* sign-extend 11 bits */
         next = pc + 4 + off * 2;
     }
+
     else if ((hw & 0xFF00) == 0xDF00) {           /* SVC #imm8 */
         int imm = hw & 0xFF;
         if (imm == 0x00) {                      // check if it is EXIT to be able to write the trace line before the program exits
@@ -356,4 +1031,7 @@ int main(int argc, char **argv)
         }
         step();
     }
+
+    
+
 }
