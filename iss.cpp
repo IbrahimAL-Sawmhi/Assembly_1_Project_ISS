@@ -1,6 +1,5 @@
 /* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
    Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
-#include <iostream>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -96,13 +95,18 @@ void load_dump(const char *path)
 {
     std::FILE *f = std::fopen(path, "r");
     if (!f) { std::perror(path); std::exit(253); }
+
     char line[256];
     while (std::fgets(line, sizeof line, f)) {
+        
         char *s = line;
         while (*s == ' ') s++;
+        
         if (std::strncmp(s, "0x", 2) != 0) continue;     /* headers, blank lines */
+        
         uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16));
         s++;                                             /* the space after the address */
+        
         for (int i = 0; i + 1 < 35 && s[i] && s[i] != '\n'; ) {
             if (s[i] == ' ') { i++; continue; }
             unsigned byte;
@@ -195,6 +199,17 @@ void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const ui
     // }
 
     // new method using mem_writes array and write_mem() function, tracking each write 
+
+    // Sort memory writes by ascending address before printing
+    for (int i = 0; i < num_mem_writes - 1; i++) {
+        for (int j = 0; j < num_mem_writes - 1 - i; j++) {
+            if (mem_writes[j].addr > mem_writes[j + 1].addr) {
+                MemWrite tmp = mem_writes[j];
+                mem_writes[j] = mem_writes[j + 1];
+                mem_writes[j + 1] = tmp;
+            }
+        }
+    }
 
     for (int i = 0; i < num_mem_writes; i++) {
         if (mem_writes[i].size == 1)
@@ -291,7 +306,8 @@ void parse_options(int argc, char** argv)           // member C, i put the parsi
             seed = static_cast<uint32_t>(std::strtoull(argv[i], nullptr, 0));
         }
         else if (!std::strcmp(argv[i], "--cpu")) {
-            if (++i >= argc  || std::strncmp(argv[i], "--", 2) == 0) { std::fprintf(stderr, "missing argument for --cpu\n"); std::exit(2); }
+            if (++i >= argc  || std::strncmp(argv[i], "--", 2) == 0 || (std::strcmp(argv[i], "m0") && std::strcmp(argv[i], "m0plus")))
+                { std::fprintf(stderr, "missing argument for --cpu\n"); std::exit(2); }
             cpu = argv[i];
         }
         else if (std::strncmp(argv[i], "--", 2) == 0) {
