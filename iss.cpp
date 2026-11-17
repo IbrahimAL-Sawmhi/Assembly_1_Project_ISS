@@ -1007,7 +1007,11 @@ int main(int argc, char **argv)
     parse_options(argc, argv);
 
     load_dump(program);
-    if (dis_asm) return 0;          // Ibrahim part goes here, disassembler
+    
+    if (dis_asm) {
+        disasm(); 
+        return 0; 
+             }         // Ibrahim part goes here, disassembler
 
     if (trace_file) {
         trace_fp = std::fopen(trace_file, "w");
