@@ -20,6 +20,18 @@ uint32_t r[16];                    /* r[13] = sp, r[14] = lr, r[15] = pc */
 int      N, Z, C, V;               /* the APSR flags */
 uint64_t instret;
 
+// Parsing options (Member C):
+
+bool dis_asm = 0;
+const char* trace_file = NULL;
+std::FILE* trace_fp = nullptr;
+uint64_t max_instr = MAX_INSTR;
+uint32_t seed = 2463534242;
+const char* cpu = "m0";
+const char* program = NULL;
+
+
+
 [[noreturn]] void fault(const char *kind)
 {
     std::fprintf(stderr, "FAULT %s at pc=0x%08x\n", kind, r[15]);
@@ -80,9 +92,10 @@ void load_dump(const char *path)
     std::fclose(f);
 }
 
+
 void reset()
 {
-    r[13] = read_mem(0, 4);                  /* initial sp   */
+    r[13] = (read_mem(0, 4) & 0xFFFFFFFC);                  /* initial sp   */ // clear bits 0 and 1
     uint32_t pc = read_mem(4, 4);            /* reset vector */
     r[15] = pc;                              /* diagnostic uses the reset vector */
     if (!(pc & 1)) fault("INVSTATE");
@@ -108,17 +121,53 @@ void svc(int n)
 
 /* Execute one instruction. r[15] holds the address of the current
    instruction; an instruction that reads pc must see r[15] + 4. */
+
+void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const uint32_t old_r[16])
+{
+    if (!trace_fp) return;      // return if no trace file
+
+    if (is_32bit)
+        std::fprintf(trace_fp, "%08x %04x%04x", pc, hw, hw2);       // for BL instruction
+    else
+        std::fprintf(trace_fp, "%08x %04x", pc, hw);    // other instructions
+
+    for (int i = 0; i < 15; i++) {      // this loop checks the status of the regs, prints any changed reg.
+        if (r[i] != old_r[i]) {
+            if (i == 13)      std::fprintf(trace_fp, " sp=%08x", r[i]);    
+            else if (i == 14) std::fprintf(trace_fp, " lr=%08x", r[i]);
+            else              std::fprintf(trace_fp, " r%d=%08x", i, r[i]);
+        }
+    }
+
+    if (r[13] < old_r[13]) {
+        for (uint32_t addr = r[13]; addr < old_r[13]; addr += 4) {
+            std::fprintf(trace_fp, " [%08x]=%08x", addr, read_mem(addr, 4));        // this loop prints the status of the stack pointer
+        }
+    }
+
+
+    std::fprintf(trace_fp, " NZCV=%d%d%d%d\n", N, Z, C, V);     // print the values of the flags 
+    std::fflush(trace_fp);      // it is needed because SVC such as EXIT exits immediately without going to main, flushing before the exit is safe
+}
 void step()
 {
     uint32_t pc = r[15];
     uint32_t hw = read_mem(pc, 2);
+    uint32_t hw2 = 0;
+    bool is_32bit = false;
     uint32_t next = pc + 2;
 
+    uint32_t old_regs[16];
+    std::memcpy(old_regs, r, sizeof(r));
+
     if ((hw >> 11) >= 0x1D) {                     /* 11101, 11110, 11111: 32-bit */
-        uint32_t hw2 = read_mem(pc + 2, 2);
-        (void)hw2;
+        is_32bit = true;
+        hw2 = read_mem(pc + 2, 2);
+        (void)hw2;      // check this
         next = pc + 4;
-        fault("UNDEFINED");                       /* TODO: BL, from hw and hw2 */
+        fault("UNDEFINED");      
+        
+        /* TODO: BL, from hw and hw2 */
     }
     else if ((hw & 0xF800) == 0x2000) {           /* MOVS Rd, #imm8 */
         int rd = (hw >> 8) & 7;
@@ -139,68 +188,77 @@ void step()
     }
 
     r[15] = next;
+    write_trace(pc, hw, hw2, is_32bit, old_regs);
     instret++;
     /* TODO: write a trace line here when --trace is given (section 6) */
+
+
+}
+
+// this function parses the arguments from the command line
+
+void parse_options(int argc, char** argv)           // member C, i put the parsing in a function for clarity
+{
+        for (int i = 1; i < argc; i++) {
+        if (!std::strcmp(argv[i], "--disasm")) {
+            dis_asm = true;
+        }
+        else if (!std::strcmp(argv[i], "--trace")) {
+            if (++i >= argc || std::strncmp(argv[i], "--", 2) == 0) { std::fprintf(stderr, "missing argument for --trace\n"); std::exit(2); }  
+            // (++i >= argc) incremnet i then check if there is no argument after option
+            // (std::strncmp(argv[i], "--", 2) == 0) checks if the argument after the current option is not another option
+            trace_file = argv[i];
+        }
+        else if (!std::strcmp(argv[i], "--max-instr")) {
+            if (++i >= argc || std::strncmp(argv[i], "--", 2) == 0) { std::fprintf(stderr, "missing argument for --max-instr\n"); std::exit(2); }
+            max_instr = std::strtoull(argv[i], nullptr, 0);
+        }
+        else if (!std::strcmp(argv[i], "--seed")) {
+            if (++i >= argc || std::strncmp(argv[i], "--", 2) == 0) { std::fprintf(stderr, "missing argument for --seed\n"); std::exit(2); }
+            seed = static_cast<uint32_t>(std::strtoull(argv[i], nullptr, 0));
+        }
+        else if (!std::strcmp(argv[i], "--cpu")) {
+            if (++i >= argc  || std::strncmp(argv[i], "--", 2)) { std::fprintf(stderr, "missing argument for --cpu\n"); std::exit(2); }
+            cpu = argv[i];
+        }
+        else if (std::strncmp(argv[i], "--", 2) == 0) {
+            std::fprintf(stderr, "unknown argument %s\n", argv[i]);
+            std::exit(2);
+        }
+        else if (!program) {
+            program = argv[i];
+        }
+        else {
+            std::fprintf(stderr, "usage: %s [OPTIONS] PROGRAM\n", argv[0]);
+            std::exit(2);
+        }
+        }
+
+
+    if (!program) {
+        std::fprintf(stderr, "usage: %s PROGRAM\n", argv[0]); 
+        std::exit(2);
+    }
+
 }
 
 } // namespace
 
-bool dis_asm = 0;
-char* trace_file = NULL;
-uint64_t max_instr = MAX_INSTR;
-uint32_t seed = 2463534242;
-char* cpu = "m0";
-char* program = NULL;
-
-
-
 int main(int argc, char **argv)
 {
-    /* TODO: parse the options in section 6 */
-    //if (argc != 2) { std::fprintf(stderr, "usage: %s PROGRAM\n", argv[0]); return 2; }
+    parse_options(argc, argv);
 
-    for (size_t i = 1; i <= argc - 1; i++)
-    {
-        if (!strcmp(argv[i], "--disasm")) {
-            dis_asm = 1;                            // set disasm flag
-        }
+    load_dump(program);
+    if (dis_asm) return 0;          // Ibrahim part goes here, disassembler
 
-        else if (!strcmp(argv[i], "--trace")) {
-            trace_file = argv[++i];
-        }
-            
-        else if (!strcmp(argv[i], "--max-instr")) {
-            max_instr = strtoull(argv[++i], NULL, 0);            
-        }
-        
-        else if (!strcmp(argv[i], "--seed")) {
-            seed = strtoull(argv[++i], NULL, 0);   
-        }
-        
-        else if (!strcmp(argv[i], "--cpu")) {
-
-            cpu = argv[++i];
-        }
-
-        else if (strncmp(argv[i], "--", 2) == 0)        // checks for invalid arguments
-        {
-            std::fprintf(stderr, "unknown argument at i=%s\n", argv[i]);
+    if (trace_file) {
+        trace_fp = std::fopen(trace_file, "w");
+        if (!trace_fp) {
+            std::perror(trace_file);
             return 2;
         }
-
-        else {
-            program = argv[argc - 1];
-        }
-
-
-        
     }
 
-    if (!program) {
-        std::fprintf(stderr, "usage: %s PROGRAM\n", argv[0]); 
-        return 2;
-    }
-    load_dump(program);
     reset();
     for (;;) {
         if (instret >= max_instr) {
