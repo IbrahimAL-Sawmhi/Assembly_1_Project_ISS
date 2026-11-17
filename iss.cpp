@@ -103,6 +103,7 @@ uint32_t add_with_carry(uint32_t x, uint32_t y, unsigned carry_in){
     C = static_cast<int> (wide >> 32);
     //normal overflow checking and assigning it to the flag V, we could use ternary 
     V = ((((~(x ^ y)) & (x ^ result)) >> 31) != 0) ? 1 : 0;
+   return result; //this was missed, <test failed>.
 }
 
 //handling reading operand, as given in teh hand out, we +4 for reading r[15]
@@ -170,7 +171,7 @@ uint32_t shift_with_flags(shift kind, uint32_t value, unsigned amount){
 
         case Lsr:
         C=0;
-        if(amount <= 32) C = (value >> (32-amount)) & 1u;  //and is specifically to extract the value afetr the shifting 
+        if(amount <= 32) C = (value >> (amount - 1)) & 1u;  //and is specifically to extract the value afetr the shifting 
         if(amount < 32) result =  value >> amount;
         break;
         
