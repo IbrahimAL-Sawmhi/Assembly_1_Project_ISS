@@ -1,5 +1,6 @@
 /* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
    Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
+#include <iostream>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -29,6 +30,16 @@ uint64_t max_instr = MAX_INSTR;
 uint32_t seed = 2463534242;
 const char* cpu = "m0";
 const char* program = NULL;
+
+
+struct MemWrite {           // to trace memory writes effecitvely
+    uint32_t addr;  
+    uint32_t val;
+    int size;
+};
+
+MemWrite mem_writes[16];   
+int num_mem_writes = 0;
 
 
 
@@ -63,6 +74,19 @@ void write_mem(uint32_t addr, uint32_t v, int size)
     if (addr - RAM_BASE >= RAM_SIZE) fault("BUS");       /* only RAM is writable */
     for (int i = 0; i < size; i++)
         ram[addr - RAM_BASE + i] = static_cast<uint8_t>(v >> (8 * i));
+
+    // tracing memory writes:
+
+    if (trace_fp && num_mem_writes < 16) {
+        if (size == 1)      v = v & 0xFF;           // 1 byte? take lowest 8 bits
+        else if (size == 2) v = v & 0xFFFF;         // 2 bytes? take lowest 16 bits
+
+        mem_writes[num_mem_writes].addr = addr;
+        mem_writes[num_mem_writes].val  = v;
+        mem_writes[num_mem_writes].size = size;
+        num_mem_writes++;
+    }
+
 }
 
 /* Load a `readelf -x` dump. A data line looks like
@@ -114,6 +138,29 @@ void svc(int n)
                    std::putchar(static_cast<int>(read_mem(a, 1)));
                break;
     case 0x12: std::printf("%d", static_cast<int32_t>(r[0])); break; /* PUTINT  */
+
+    case 0x13: std::printf("0x%08X", r[0]); break;      /* PUTHEX*/
+    case 0x14: {                                 /* GETCHAR*/
+        int ch = std::getchar();            // getchar reutrns 0 to 255 for characters, and -1 to flag end of file (the constant EOF)
+        if (ch == EOF) {
+            r[0] = -1;
+        } else {
+            r[0] = ch;
+        }
+        break;
+    }
+    case 0x15: {                                 /* GETINT */
+        long long val = 0;                          
+        if (std::scanf("%lld", &val) == 1) {
+            r[0] = static_cast<uint32_t>(val);      // cast to take the lowest 32 bits
+        } else {
+            r[0] = 0;
+        }
+
+        // note: some edge cases are not covered such -x or +x, or when the value is more than 64 bit
+
+        break;
+    }
     /* TODO: the other services in section 5 of the handout */
     default:   fault("UNDEFINED");
     }
@@ -127,7 +174,7 @@ void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const ui
     if (!trace_fp) return;      // return if no trace file
 
     if (is_32bit)
-        std::fprintf(trace_fp, "%08x %04x%04x", pc, hw, hw2);       // for BL instruction
+        std::fprintf(trace_fp, "%08x %04x%04x", pc, hw, hw2);       // for the 32 bit instructions
     else
         std::fprintf(trace_fp, "%08x %04x", pc, hw);    // other instructions
 
@@ -139,24 +186,42 @@ void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const ui
         }
     }
 
-    if (r[13] < old_r[13]) {
-        for (uint32_t addr = r[13]; addr < old_r[13]; addr += 4) {
-            std::fprintf(trace_fp, " [%08x]=%08x", addr, read_mem(addr, 4));        // this loop prints the status of the stack pointer
-        }
+    // old method of tracing sp
+
+    // if (r[13] < old_r[13]) {
+    //     for (uint32_t addr = r[13]; addr < old_r[13]; addr += 4) {
+    //         std::fprintf(trace_fp, " [%08x]=%08x", addr, read_mem(addr, 4));        // this loop prints the status of the stack pointer
+    //     }
+    // }
+
+    // new method using mem_writes array and write_mem() function, tracking each write 
+
+    for (int i = 0; i < num_mem_writes; i++) {
+        if (mem_writes[i].size == 1)
+            std::fprintf(trace_fp, " [%08x]=%02x", mem_writes[i].addr, mem_writes[i].val);
+        else if (mem_writes[i].size == 2)
+            std::fprintf(trace_fp, " [%08x]=%04x", mem_writes[i].addr, mem_writes[i].val);
+        else
+            std::fprintf(trace_fp, " [%08x]=%08x", mem_writes[i].addr, mem_writes[i].val);
     }
 
 
     std::fprintf(trace_fp, " NZCV=%d%d%d%d\n", N, Z, C, V);     // print the values of the flags 
-    std::fflush(trace_fp);      // it is needed because SVC such as EXIT exits immediately without going to main, flushing before the exit is safe
+    //std::fflush(trace_fp);      // it is needed because SVC such as EXIT exits immediately without going to main, flushing before the exit is safe
 }
 void step()
 {
+
+
+
     uint32_t pc = r[15];
     uint32_t hw = read_mem(pc, 2);
     uint32_t hw2 = 0;
     bool is_32bit = false;
     uint32_t next = pc + 2;
 
+
+    num_mem_writes = 0;     // resetting number of writes
     uint32_t old_regs[16];
     std::memcpy(old_regs, r, sizeof(r));
 
@@ -180,7 +245,15 @@ void step()
         next = pc + 4 + off * 2;
     }
     else if ((hw & 0xFF00) == 0xDF00) {           /* SVC #imm8 */
-        svc(hw & 0xFF);
+        int imm = hw & 0xFF;
+        if (imm == 0x00) {                      // check if it is EXIT to be able to write the trace line before the program exits
+            r[15] = next;                           
+            write_trace(pc, hw, hw2, is_32bit, old_regs);
+            instret++;
+            if (trace_fp) std::fclose(trace_fp);
+            std::exit(r[0] & 0xFF);
+    }
+        svc(imm);
     }
     /* TODO: the other instructions in section 4 of the handout */
     else {
@@ -218,7 +291,7 @@ void parse_options(int argc, char** argv)           // member C, i put the parsi
             seed = static_cast<uint32_t>(std::strtoull(argv[i], nullptr, 0));
         }
         else if (!std::strcmp(argv[i], "--cpu")) {
-            if (++i >= argc  || std::strncmp(argv[i], "--", 2)) { std::fprintf(stderr, "missing argument for --cpu\n"); std::exit(2); }
+            if (++i >= argc  || std::strncmp(argv[i], "--", 2) == 0) { std::fprintf(stderr, "missing argument for --cpu\n"); std::exit(2); }
             cpu = argv[i];
         }
         else if (std::strncmp(argv[i], "--", 2) == 0) {
