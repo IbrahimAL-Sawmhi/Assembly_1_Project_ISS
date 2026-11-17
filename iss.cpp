@@ -1258,7 +1258,7 @@ void parse_options(int argc, char** argv)           // member C, i put the parsi
 
 }
 
-} // namespace
+// namespace
 
 int main(int argc, char **argv)
 {
