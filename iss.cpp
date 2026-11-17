@@ -460,19 +460,30 @@ void svc(int n)
         break;
     }
     case 0x15: {                                 /* GETINT */
-        long long val = 0;                          
+        int ch;
+        while ((ch = std::getchar()) == ' ' || ch == '\t' || ch == '\n' || ch == '\r');
+
+        if (ch == '+' || ch == '-') {
+            int next = std::getchar();
+            if (next != EOF) std::ungetc(next, stdin);
+            if (next < '0' || next > '9') {
+                std::ungetc(ch, stdin);
+                r[0] = 0;
+                break;
+            }
+        }
+        if (ch != EOF) std::ungetc(ch, stdin);
+
+        long long val = 0;
         if (std::scanf("%lld", &val) == 1) {
-            r[0] = static_cast<uint32_t>(val);      // cast to take the lowest 32 bits
+            r[0] = static_cast<uint32_t>(val);
         } else {
             r[0] = 0;
         }
-
-        // note: some edge cases are not covered such -x or +x, or when the value is more than 64 bit
-
         break;
     }
-    /* TODO: the other services in section 5 of the handout */
-    default:   fault("UNDEFINED");
+
+        default:   fault("UNDEFINED");
     }
 }
 
@@ -1199,20 +1210,23 @@ void step()
     uint32_t old_regs[16];
     std::memcpy(old_regs, r, sizeof(r));
 
-    if ((hw >> 11) >= 0x1D) {                     /* 11101, 11110, 11111: 32-bit */
+    if ((hw >> 11) >= 0x1D) {                     /* 32-bit instructions (e.g., BL) */
         is_32bit = true;
         hw2 = read_mem(pc + 2, 2);
-        (void)hw2;      // check this
         next = pc + 4;
-        fault("UNDEFINED");      
-        
-        /* TODO: BL, from hw and hw2 */
+        if (!execute_member_b(hw, hw2, pc, next)) {
+            fault("UNDEFINED");
+        }
     }
+    else if (execute_member_b(hw, hw2, pc, next)) {}
+
+
     else if ((hw & 0xF800) == 0x2000) {           /* MOVS Rd, #imm8 */
         int rd = (hw >> 8) & 7;
         r[rd] = hw & 0xFF;
         set_nz(r[rd]);
     }
+
     else if ((hw & 0xF800) == 0xE000) {           /* B label (unconditional) */
         int32_t off = hw & 0x7FF;
         if (off & 0x400) off -= 0x800;            /* sign-extend 11 bits */
