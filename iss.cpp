@@ -1,5 +1,7 @@
 /* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
    Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
+/* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
+   Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -9,13 +11,11 @@
 
 namespace {
 
-constexpr uint32_t ROM_BASE  = 0x00000000u;
-constexpr uint32_t ROM_SIZE  = 1u << 20;              /* 1 MB   */
-constexpr uint32_t RAM_BASE  = 0x20000000u;
-constexpr uint32_t RAM_SIZE  = 256u << 10;            /* 256 KB */
-constexpr uint64_t MAX_INSTR = 100000000ull;
-
-
+constexpr std::uint32_t ROM_BASE = 0x00000000u;
+constexpr std::uint32_t ROM_SIZE = 1u << 20;   // 1 MB
+constexpr std::uint32_t RAM_BASE = 0x20000000u;
+constexpr std::uint32_t RAM_SIZE = 256u << 10; // 256 KB
+constexpr std::uint64_t MAX_INSTR = 100000000ull;
 
 std::array<uint8_t, ROM_SIZE> rom{};
 std::array<uint8_t, RAM_SIZE> ram{};
@@ -1259,7 +1259,6 @@ void parse_options(int argc, char** argv)           // member C, i put the parsi
     }
 
 }
-
 // namespace
 
 int main(int argc, char **argv)
