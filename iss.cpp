@@ -759,7 +759,8 @@ void disasm()
         else if((hw & 0xF800) == 0xC800)  // LDMIA <Rn>!, {<registers>}
         {
             int rn = (hw >> 8) & 0x7;
-            std::printf("%08x: %04x     \tldmia\t%s!, {", pc, hw, reg_name(rn));
+            bool W = !(hw  & ( 1 << rn));
+            std::printf("%08x: %04x     \tldmia\t%s%s, {", pc, hw, reg_name(rn), W ? "!" : "");
              bool first = true;
              for (int i = 0; i < 8; i++)
               {
@@ -949,6 +950,7 @@ void step()
     }
         svc(imm);
     }
+
 
     else if((hw & 0xF800) == 0x6800) // LDR <Rt>, [<Rn>, #<imm5>] 
         {
