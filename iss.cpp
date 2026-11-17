@@ -104,54 +104,48 @@ void load_dump(const char *path)
 
     char line[256];
 
-    bool inside_text = false; //
+    bool inside_text = false;
     bool started = false;
 
     while (std::fgets(line, sizeof line, f)) {
-        
         char *s = line;
         while (*s == ' ') s++;
 
-        std::string text_line(s); // this will create a c++ string from current line using the pointer s
-        if(text_line.find("Hex dump of section") == 0) // 0 means it is found
+        std::string text_line(s);
+        if (text_line.find("Hex dump of section") == 0)
         {
             inside_text = (text_line.find("'.text'") != std::string::npos);
-            continue; // we continure because we do not want to process section headers
+            continue;
         }
 
-        
         if (std::strncmp(s, "0x", 2) != 0) continue;     /* headers, blank lines */
-        uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16)); // 16 means interpret the number using base 16
+        uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16));
 
-        if(inside_text && !started) //
+        if (inside_text && !started)
         {
             text_start = addr;
             started = true;
         }
-    
-        
-        uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16));
+
         s++;                                             /* the space after the address */
-        
+
         for (int i = 0; i + 1 < 35 && s[i] && s[i] != '\n'; ) {
             if (s[i] == ' ') { i++; continue; }
             unsigned byte;
             if (std::sscanf(s + i, "%2x", &byte) != 1) break;
             uint8_t *p = mem_ptr(addr++);
             if (!p) { std::fprintf(stderr, "load error\n"); std::exit(253); }
-            *p = static_cast<uint8_t>(byte); // writing the bytes
+            *p = static_cast<uint8_t>(byte);
 
-            
             i += 2;
         }
-        if(inside_text)
-            {
-                text_end = addr; //
-            }
+        if (inside_text)
+        {
+            text_end = addr;
+        }
     }
     std::fclose(f);
 }
-
 
 void reset()
 {
