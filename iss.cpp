@@ -461,7 +461,7 @@ void disasm()
          {
             int rn = (hw >> 3) & 0x7;
             int rd = hw & 0x7;
-            std::printf("%08x: %04x     \trsbs\t%s, %s\n",pc, hw, reg_name(rd), reg_name(rn));
+            std::printf("%08x: %04x     \tnegs\t%s, %s\n",pc, hw, reg_name(rd), reg_name(rn));
          }
  
          else if((hw & 0xFFC0) == 0x4380)  // BICS <Rdn>, <Rm>
@@ -569,7 +569,7 @@ void disasm()
             std::printf("%08x: %04x     \tldrh\t%s, [%s, %s]\n", pc, hw, reg_name(rt), reg_name(rn), reg_name(rm));
         }
 
-        else if ((hw & 0xFE00) == 0x5C00) // LDRB <Rt>, [<Rn>, <Rm>] (register offset)
+        else if ((hw & 0xFE00) == 0x5C00) // LDRB <Rt>, [<Rn>, <Rm>] 
         {
             int rm = (hw >> 6) & 0x7;
             int rn = (hw >> 3) & 0x7;
@@ -793,7 +793,15 @@ void disasm()
             int d = (hw >> 7) & 1; // d = 0 means low registers r0-r7, d = 1 means high registers r8-r15
             int rm = (hw >> 3) & 0xF; 
             int rd = (d << 3) | (hw & 7);
-             std::printf("%08x: %04x     \tmov\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+            if(rd == 8 && rm ==8)
+            {
+                std::printf("%08x: %04x     \tnop\n", pc, hw);
+            }
+            else
+            {
+                std::printf("%08x: %04x     \tmov\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+        
+            }
         }
 
         else if((hw & 0xF800) == 0x2000) // MOVS <Rd>, #<imm8>
@@ -836,7 +844,9 @@ void disasm()
 
     
 
+    }
 }
+
 
 /* Execute one instruction. r[15] holds the address of the current
    instruction; an instruction that reads pc must see r[15] + 4. */
@@ -939,7 +949,255 @@ void step()
     }
         svc(imm);
     }
-    /* TODO: the other instructions in section 4 of the handout */
+
+    else if((hw & 0xF800) == 0x6800) // LDR <Rt>, [<Rn>, #<imm5>] 
+        {
+            uint32_t imm5 = ((hw >> 6) & 0x1F) << 2;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            r[rt] = read_mem(r[rn] + imm5, 4);
+        }
+
+
+    
+        else if ((hw & 0xFE00) == 0x5800) // LDR <Rt>, [<Rn>, <Rm>]
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >>3) & 0x7;
+            int rt = hw & 0x7;;
+            r[rt] = read_mem(r[rn] +r[rm], 4);
+        }
+
+
+        
+        else if((hw & 0xF800) == 0x9800)  // LDR <Rt>, [SP, #<imm8>]
+        {
+            int rt = (hw >> 8) & 0x7;
+            uint32_t imm8 = (hw & 0xFF) << 2; // to match the r[13] which is also uint32
+            r[rt] = read_mem(r[13] +imm8, 4);
+        }
+
+
+         
+        else if ((hw & 0xF800) == 0x4800) // LDR <Rt>, [PC, #<imm8>]
+        {
+            int rt   = (hw >> 8) & 0x7;
+            uint32_t imm8 = (hw & 0xFF) << 2;
+            uint32_t base = ((pc+4) /4) *4;  //this is to align the address
+            r[rt] = read_mem(base+imm8, 4); // it does not read an instruction
+           
+        }
+        
+        else if ((hw & 0xFE00) == 0x5C00) // LDRB <Rt>, [<Rn>, <Rm>] 
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            r[rt] = read_mem(r[rn] + r[rm], 1);
+        }
+
+        
+        else if ((hw & 0xF800) == 0x7800) // LDRB <Rt>, [<Rn>, #<imm5>]
+        {
+            int imm5 = (hw  >> 6) & 0x1F;
+            int rn = (hw  >> 3) & 7;
+            int rt = hw & 7;
+            r[rt] = read_mem(r[rn] + imm5,1);
+        }
+
+        
+        else if ((hw & 0xFE00) == 0x5A00) // LDRH <Rt>, [<Rn>, <Rm>] 
+        {
+            int rm = (hw >> 6) & 0x7;
+            int rn = (hw >> 3) & 0x7;
+            int rt = hw & 0x7;
+            r[rt] = read_mem(r[rn] + r[rm], 2);
+        }
+
+
+        
+        else if((hw & 0xF800) == 0x8800)  // LDRH <Rt>, [<Rn>, #<imm5>]
+        {
+            uint32_t imm5 = ((hw >> 6) & 0x1F ) << 1;
+            int rn   = (hw >> 3) & 0x7;
+            int rt   = hw & 0x7;
+            r[rt] = read_mem(r[rn] +imm5,2);
+          
+        }
+
+        else if((hw & 0xFE00) == 0x5600) // LDRSB Rt, [Rn, Rm] 
+        {
+            int rm = (hw >> 6) & 7;
+            int rn = (hw >> 3) & 7;
+            int rt = hw & 7;
+            r[rt] = (int8_t) read_mem(r[rn] + r[rm], 1); // becaseu we want an 1 signed byte, and read_mem return uint32
+        }
+
+        else if ((hw & 0xFE00) == 0x5E00)
+        {
+            int rm = (hw >> 6) & 7;
+            int rn = (hw >> 3) & 7;
+            int rt = hw & 7;
+            r[rt] = (int16_t) read_mem(r[rn] + r[rm], 2);
+        }
+
+        else if ((hw & 0xF800) == 0x6000) // STR Rt, [Rn, #imm5]
+        {
+            uint32_t imm5 = ((hw >> 6) & 0x1F) << 2;
+            int rn = (hw >> 3) & 7;
+            int rt = hw &7;
+            write_mem(r[rn]+imm5, r[rt],4);
+        }
+
+        else if((hw & 0xF800) == 0x9000) //STR Rt, [SP, #imm8]
+        {
+            int rt = (hw >> 8) &7;
+            uint32_t imm8 = (hw & 0xFF) << 2;
+            write_mem(r[13] + imm8, r[rt], 4);
+        }
+
+
+        else if ((hw & 0xFE00) == 0x5000) // STR Rt, [Rn, Rm]
+        {
+            int rm = (hw >> 6) &7;
+            int rn = (hw >> 3) & 7;
+            int rt = hw &7;
+            write_mem(r[rn] + r[rm], r[rt], 4);
+        }
+
+        else if((hw & 0xF800) == 0x8000) // STRH Rt, [Rn, #imm5]
+        {
+            uint32_t imm5 = ((hw >> 6) & 0x1F) << 1;
+            int rn = (hw >> 3) & 7;
+            int rt = hw & 7;
+            write_mem(r[rn] + imm5, r[rt] & 0xFFFFu, 2);
+        }
+        
+
+        else if ((hw & 0xFE00) == 0x5200) // STRH Rt, [Rn, Rm]
+        {
+            int rm = (hw >>6) & 7;
+            int rn = (hw >> 3) & 7;
+            int rt =hw & 7;
+            write_mem(r[rn]+ r[rm], r[rt] & 0xFFFFu, 2); 
+        }
+
+        else if ((hw & 0xF800) == 0x7000) // STRB Rt, [Rn, #imm5]
+        {
+            uint32_t imm5 = (hw >> 6) & 0x1F;
+            int rn = (hw >> 3) & 7;
+            int rt = hw & 7;
+            write_mem(r[rn] + imm5, r[rt] & 0xFFu, 1);
+        }
+
+        else if ((hw & 0xFE00) == 0x5400)  // STRB Rt, [Rn, Rm]
+        {
+            int rm = (hw >> 6) & 7;
+            int rn = (hw >> 3) & 7;
+            int rt = hw &7;
+            write_mem(r[rn] + r[rm], r[rt] & 0xFFu, 1);
+        }
+
+        else if((hw &0xFE00) == 0xB400)  // PUSH <registers>
+        {
+                
+            uint32_t regs = hw & 0x1FFu;
+            if (regs ==0) fault ("UNDEFINED");
+            
+            uint32_t addr = r[13]; // the stack pointer
+
+            if(regs & (1 << 8)) // bit 8 for M = lr. 
+            {
+                addr = addr -4; // move down the stack 4 bytes
+                write_mem(addr, r[14], 4); // save lr to RAM
+            }
+
+            for(int i =7; i >=0; i--)
+            {
+                if(regs & (1 << i)) // is the register selected ?
+                {
+                    addr = addr -4;
+                    write_mem(addr, r[i], 4); 
+                }
+            }
+
+            r[13] = addr; // thsi to update the stack pointer to the new top;
+
+        }
+
+        else if((hw & 0xFE00) == 0xBC00) // POP {<registers>}
+        {
+                uint32_t regs = hw & 0x1FFu;
+                if(regs == 0) fault("UNDEFINED");
+
+                uint32_t addr = r[13];
+
+                for(int i =0; i < 8; i++)
+                {
+                    if(regs & ( 1 << i))
+                    {
+                        r[i] = read_mem(addr, 4);
+                        addr +=4;
+                    }
+                }
+
+                if(regs & (1 << 8))
+                {
+                    uint32_t val = read_mem(addr, 4);
+                    addr +=4;
+                    if(!(val & 1)) fault ("INVSTATE");
+                    next = val & ~1u;
+                }
+
+                r[13] = addr;
+        }
+
+
+        else if((hw & 0xF800) == 0xC000)// STMIA <Rn>!, {<registers>}
+        {
+            int rn = (hw >> 8) & 7;
+            uint32_t regs = hw & 0xFFu;
+            if(regs == 0) fault ("UNDEFINED");
+
+            uint32_t addr = r[rn];
+
+            for(int i =0; i < 8; i++)
+            {
+                if(regs & (1 << i))
+                {
+                    write_mem(addr, r[i], 4);
+                    addr = addr +4;
+                }
+            }
+
+            r[rn] = addr;
+        }
+
+        else if((hw & 0xF800) == 0xC800)  // LDMIA <Rn>!, {<registers>}
+        {
+            int rn = (hw >> 8) & 7;
+            uint32_t regs = hw & 0xFFu;
+            if(regs == 0) fault("UNDEFINED");
+
+            uint32_t addr = r[rn];
+
+            for(int i =0; i < 8; i++)
+            {
+                if(regs & (1 << i))
+                {
+                    r[i] = read_mem(addr,4);
+                    addr = addr +4;
+                }
+            }
+
+            if(!(regs & (1 << rn)))
+            {
+                r[rn] = addr;
+            }
+        }
+
+
+    
     else {
         fault("UNDEFINED");
     }
