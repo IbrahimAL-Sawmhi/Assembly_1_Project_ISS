@@ -436,18 +436,6 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
     return false;
 }
 
-void svc(int n) {
-    switch (n) {
-    case 0x00: std::exit(r[0] & 0xFF);                               /* EXIT    */
-    case 0x10: std::putchar(r[0] & 0xFF); break;                     /* PUTCHAR */
-    case 0x11: for (uint32_t a = r[0]; read_mem(a, 1); a++)          /* PUTS    */
-                   std::putchar(static_cast<int>(read_mem(a, 1)));
-               break;
-    case 0x12: std::printf("%d", static_cast<int32_t>(r[0])); break; /* PUTINT  */
-    /* TODO: the other services in section 5 of the handout */
-    default:   fault("UNDEFINED");
-    }
-}
 
 
 //kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
