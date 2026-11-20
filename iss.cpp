@@ -90,64 +90,79 @@ void reset()
     r[14] = 0xFFFFFFFFu;
 }
 
+
+//it is used to uspdate teh 2 flags, if all zeros to set Z, basically used in ANDS, MOVS inst.
 void set_nz(uint32_t x) { N = static_cast<int>(x >> 31); Z = (x == 0); }
+//newly added 
+//computing 32 bit result and update all four arithmetic flags 
+//basice full adder
 
-/* ===================== MEMBER B: helpers ===================== */
-
-// Compute the 32-bit result and update all four arithmetic flags (full adder).
 uint32_t add_with_carry(uint32_t x, uint32_t y, unsigned carry_in){
-    const uint64_t wide = static_cast<uint64_t>(x) + y + carry_in;
-    const uint32_t result = static_cast<uint32_t>(wide);
+    const uint64_t wide = static_cast<uint64_t>(x) + y + carry_in; //the full sum
+    const uint32_t result = static_cast<uint32_t>(wide); //give the final answer in 32 bit, to pass to set_nz
     set_nz(result);
-    C = static_cast<int>(wide >> 32);
+    //the carry flag if there is (when only we excced the 32 bits)
+    C = static_cast<int> (wide >> 32);
+    //normal overflow checking and assigning it to the flag V, we could use ternary 
     V = ((((~(x ^ y)) & (x ^ result)) >> 31) != 0) ? 1 : 0;
-    return result;
+   return result; //this was missed, <test failed>.
 }
 
-// Reading r15 as an operand gives pc + 4.
+//handling reading operand, as given in teh hand out, we +4 for reading r[15]
+//instead of doing it manulaly every time
 uint32_t read_operand(unsigned reg){
     if(reg == 15)
         return r[15] + 4u;
     return r[reg];
 }
 
-// Write an ALU result; handles destination pc (clear bit 0) and sp (clear bits 1:0).
+//hvnkds 
+
+//writing the reult computed by add and mov to the corresponding register
+//that handle when teh destination reg are either pc od sp
 void write_alu_result(unsigned reg, uint32_t value, uint32_t &next){
-    if(reg == 15) next = value & ~1u;
-    else if(reg == 13) r[13] = value & ~3u;
+    if(reg == 15) next = value & ~1u; //we just clear the lowest bit
+    else if(reg == 13) r[13] = value & ~3u; //we just clear the lowest 2 bits
     else r[reg] = value;
 }
 
-// Sign-extend a `bits`-wide field.
+
+
+//conert to signed offset!?
 int32_t signed_field(uint32_t value, unsigned bits){
-    const uint32_t sign = 1u << (bits-1);
-    if(value & sign)
+    const uint32_t sign = 1u << (bits-1); //we need to check teh sign bit of teh curr val
+    if(value & sign) //if the val in +ve we return teh val as is, else we su to get the correct negative vl 
         return static_cast<int32_t>(value) - static_cast<int32_t>(1u<<bits);
     return static_cast<int32_t>(value);
 }
 
-// Branch condition codes.
+
+//handing the branching, using flags if branch is taen or not
+//it tells teh simulateor eitehr to take the branch 
+//NEEDS BETTER CLARIFICATION <YA YOUSTINA>
 bool condition_passed(unsigned cond){
-    switch(cond){
-        case 0x0: return Z;  //eq
-        case 0x1: return !Z; //ne
-        case 0x2: return C;  //cs / hs
-        case 0x3: return !C; //cc / lo
-        case 0x4: return N;  //mi
-        case 0x5: return !N; //pl
-        case 0x6: return V;  //vs
-        case 0x7: return !V; //vc
-        case 0x8: return C && !Z; //hi
-        case 0x9: return !C || Z; //ls
-        case 0xA: return N == V;  //ge
-        case 0xB: return N != V;  //lt
-        case 0xC: return !Z && N == V;  //gt
-        case 0xD: return Z || N != V;   //le
+     switch(cond){
+        case 0x0: return Z;  //beq
+        case 0x1: return !Z; //bne
+        case 0x2: return C;  //bgeu
+        case 0x3: return !C; //bltu
+        case 0x4: return N;  //if negative
+        case 0x5: return !N; //if +ve or zero
+        case 0x6: return V;  //signed overflow
+        case 0x7: return !V; //no overflow
+        case 0x8: return C && !Z; //i need to re understand it
+        case 0x9: return !C || Z; //i need to re understand it
+        case 0xA: return N == V;  //bge signed
+        case 0xB: return N != V; //blt signed 
+        case 0xC: return !Z && N == V;  //bgt signed 
+        case 0xD: return Z || N != V;   //ble signed 
         default:  return false;
     }
 }
 
-enum shift { Lsl, Lsr, Asr, Ror };
+//ready to explain up to here 
+//shift has 4 values here
+enum shift { Lsl, Lsr, Asr, Ror }; //left, right, 
 
 uint32_t shift_with_flags(shift kind, uint32_t value, unsigned amount){
     if(amount == 0) {
@@ -158,22 +173,23 @@ uint32_t shift_with_flags(shift kind, uint32_t value, unsigned amount){
     switch(kind){
         case Lsl:
         C=0;
-        if(amount <= 32) C = (value >> (32-amount)) & 1u;
+        if(amount <= 32) C = (value >> (32-amount)) & 1u;  //and is specifically to extract the value afetr the shifting 
         if(amount < 32) result =  value << amount;
         break;
 
         case Lsr:
         C=0;
-        if(amount <= 32) C = (value >> (amount - 1)) & 1u;
+        if(amount <= 32) C = (value >> (amount - 1)) & 1u;  //and is specifically to extract the value afetr the shifting 
         if(amount < 32) result =  value >> amount;
         break;
-
+        
+        //here we need to save teh shifted part 
         case Asr:{
-            const uint32_t sign = value >> 31;
-            const uint32_t all_ones = 0xffffffffu;
+            const uint32_t sign = value >> 31; //extract the sign bit
+            const uint32_t all_ones = 0xffffffffu; //
             if(amount >= 32){
                 C = sign;
-                if(sign) result = all_ones;
+                if(sign) result = all_ones; 
             } else{
                 C = (value >> (amount-1)) & 1u;
                 result = value >> amount;
@@ -193,9 +209,14 @@ uint32_t shift_with_flags(shift kind, uint32_t value, unsigned amount){
     return result;
 }
 
-/* ===================== MEMBER B: arithmetic + branches ===================== */
 
-// Return false so step() can pass other instructions to the other handlers.
+/*
+what is left
+data processing and branch instructions
+some edits inside the step function
+*/
+
+// Return false so step() can pass other instructions to the team handlers.
 bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
                       uint32_t &next)
 {
@@ -230,7 +251,6 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         return true;
     }
 
-    // ADDS/SUBS register or imm3
     if ((hw & 0xF800u) == 0x1800u) {
         const unsigned rd = hw & 7u;
         const unsigned rn = (hw >> 3) & 7u;
@@ -245,7 +265,6 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         return true;
     }
 
-    // MOVS/CMP/ADDS/SUBS imm8
     if ((hw & 0xE000u) == 0x2000u) {
         const unsigned rd = (hw >> 8) & 7u;
         const uint32_t imm = hw & 0xFFu;
@@ -256,20 +275,19 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
             set_nz(r[rd]);
             break;
         case 1://CMP
-            add_with_carry(r[rd], ~imm, 1);
+            add_with_carry(r[rd], ~imm, 1);                   
             break;
         case 2://ADDS
-            r[rd] = add_with_carry(r[rd], imm, 0);
+            r[rd] = add_with_carry(r[rd], imm, 0);            
             break;
         case 3://SUBS
-            r[rd] = add_with_carry(r[rd], ~imm, 1);
+            r[rd] = add_with_carry(r[rd], ~imm, 1);          
             break;
         default: break;
         }
         return true;
     }
 
-    // Register data-processing group
     if ((hw & 0xFC00u) == 0x4000u) {
         const unsigned rd = hw & 7u;
         const unsigned rm = (hw >> 3) & 7u;
@@ -297,8 +315,7 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         }
         return true;
     }
-
-    // High-register ADD, CMP, MOV and register branches BX/BLX.
+// High-register ADD, CMP, MOV and register branches BX/BLX.
     if ((hw & 0xFC00u) == 0x4400u) {
         const unsigned op = (hw >> 8) & 3u;
         const unsigned rd = (hw & 7u) | ((hw >> 4) & 8u);
@@ -306,20 +323,20 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         const uint32_t source = read_operand(rm);
 
         switch (op) {
-        case 0: //ADD
+        case 0: //ADD                                           
             write_alu_result(rd, read_operand(rd) + source, next);
             break;
-        case 1: //CMP
+        case 1: //CMP                                              
             add_with_carry(read_operand(rd), ~source, 1);
             break;
-        case 2:// MOV
+        case 2:// MOV                                              
             write_alu_result(rd, source, next);
             break;
-        case 3:// BX or BLX
+        case 3:// BX or BLX                                             
             if (hw & 7u) fault("UNDEFINED");
             if ((source & 1u) == 0) fault("INVSTATE");
-            // BLX
-            if (hw & 0x0080u) r[14] = (pc + 2u) | 1u;
+             // BLX
+            if (hw & 0x0080u) r[14] = (pc + 2u) | 1u;                     
 
             next = source & ~1u;
             break;
@@ -352,164 +369,11 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         if (condition_passed(cond)) next = pc + 4u + signed_field(hw & 0xFFu, 8) * 2;
         return true;
     }
-    // Unconditional B uses a signed 11-bit halfword offset
+    //unconditional B uses a signed 11-bit halfword
     if ((hw & 0xF800u) == 0xE000u) {
         next = pc + 4u + signed_field(hw & 0x7FFu, 11) * 2;
         return true;
     }
-    return false;
-}
-
-/* ===================== MEMBER A: loads / stores / stack / extend / rev ===================== */
-/* Replace the body with your own member A code if you prefer; keep the signature
-   and the "return false for anything not handled" rule. */
-
-bool execute_member_a(uint32_t hw, uint32_t pc, uint32_t &next)
-{
-    if (hw == 0xBF00u) return true;                      // NOP
-
-    // LDR Rt, [pc, #imm8*4]  (literal)
-    if ((hw & 0xF800u) == 0x4800u) {
-        const unsigned rt = (hw >> 8) & 7u;
-        const uint32_t addr = ((pc + 4u) & ~3u) + ((hw & 0xFFu) << 2);
-        r[rt] = read_mem(addr, 4);
-        return true;
-    }
-
-    // Load/store with register offset
-    if ((hw & 0xF000u) == 0x5000u) {
-        const unsigned opc = (hw >> 9) & 7u;
-        const unsigned rm = (hw >> 6) & 7u;
-        const unsigned rn = (hw >> 3) & 7u;
-        const unsigned rt = hw & 7u;
-        const uint32_t addr = r[rn] + r[rm];
-        switch (opc) {
-        case 0: write_mem(addr, r[rt], 4); break;                                   // STR
-        case 1: write_mem(addr, r[rt], 2); break;                                   // STRH
-        case 2: write_mem(addr, r[rt], 1); break;                                   // STRB
-        case 3: r[rt] = static_cast<uint32_t>(static_cast<int32_t>(
-                    static_cast<int8_t>(read_mem(addr, 1)))); break;                // LDRSB
-        case 4: r[rt] = read_mem(addr, 4); break;                                   // LDR
-        case 5: r[rt] = read_mem(addr, 2); break;                                   // LDRH
-        case 6: r[rt] = read_mem(addr, 1); break;                                   // LDRB
-        case 7: r[rt] = static_cast<uint32_t>(static_cast<int32_t>(
-                    static_cast<int16_t>(read_mem(addr, 2)))); break;               // LDRSH
-        }
-        return true;
-    }
-
-    // STR/LDR/STRB/LDRB with imm5
-    if ((hw & 0xE000u) == 0x6000u) {
-        const bool byte = hw & 0x1000u;
-        const bool load = hw & 0x0800u;
-        const uint32_t imm5 = (hw >> 6) & 31u;
-        const unsigned rn = (hw >> 3) & 7u;
-        const unsigned rt = hw & 7u;
-        const int size = byte ? 1 : 4;
-        const uint32_t addr = r[rn] + (byte ? imm5 : imm5 << 2);
-        if (load) r[rt] = read_mem(addr, size);
-        else      write_mem(addr, r[rt], size);
-        return true;
-    }
-
-    // STRH/LDRH with imm5
-    if ((hw & 0xF000u) == 0x8000u) {
-        const bool load = hw & 0x0800u;
-        const uint32_t imm5 = (hw >> 6) & 31u;
-        const unsigned rn = (hw >> 3) & 7u;
-        const unsigned rt = hw & 7u;
-        const uint32_t addr = r[rn] + (imm5 << 1);
-        if (load) r[rt] = read_mem(addr, 2);
-        else      write_mem(addr, r[rt], 2);
-        return true;
-    }
-
-    // STR/LDR relative to SP
-    if ((hw & 0xF000u) == 0x9000u) {
-        const bool load = hw & 0x0800u;
-        const unsigned rt = (hw >> 8) & 7u;
-        const uint32_t addr = r[13] + ((hw & 0xFFu) << 2);
-        if (load) r[rt] = read_mem(addr, 4);
-        else      write_mem(addr, r[rt], 4);
-        return true;
-    }
-
-    // PUSH {regs, lr}
-    if ((hw & 0xFE00u) == 0xB400u) {
-        const uint32_t list = hw & 0xFFu;
-        const bool lr = hw & 0x0100u;
-        unsigned count = lr ? 1 : 0;
-        for (int i = 0; i < 8; i++) if (list & (1u << i)) count++;
-        uint32_t addr = r[13] - 4u * count;
-        r[13] = addr;
-        for (int i = 0; i < 8; i++)
-            if (list & (1u << i)) { write_mem(addr, r[i], 4); addr += 4; }
-        if (lr) write_mem(addr, r[14], 4);
-        return true;
-    }
-
-    // POP {regs, pc}
-    if ((hw & 0xFE00u) == 0xBC00u) {
-        const uint32_t list = hw & 0xFFu;
-        const bool pcbit = hw & 0x0100u;
-        uint32_t addr = r[13];
-        for (int i = 0; i < 8; i++)
-            if (list & (1u << i)) { r[i] = read_mem(addr, 4); addr += 4; }
-        if (pcbit) {
-            const uint32_t v = read_mem(addr, 4);
-            addr += 4;
-            next = v & ~1u;
-        }
-        r[13] = addr;
-        return true;
-    }
-
-    // STM / LDM (with writeback)
-    if ((hw & 0xF000u) == 0xC000u) {
-        const bool load = hw & 0x0800u;
-        const unsigned rn = (hw >> 8) & 7u;
-        const uint32_t list = hw & 0xFFu;
-        uint32_t addr = r[rn];
-        for (int i = 0; i < 8; i++) {
-            if (!(list & (1u << i))) continue;
-            if (load) r[i] = read_mem(addr, 4);
-            else      write_mem(addr, r[i], 4);
-            addr += 4;
-        }
-        if (!load || !(list & (1u << rn))) r[rn] = addr;
-        return true;
-    }
-
-    // SXTH, SXTB, UXTH, UXTB
-    if ((hw & 0xFF00u) == 0xB200u) {
-        const unsigned rd = hw & 7u;
-        const uint32_t v = r[(hw >> 3) & 7u];
-        switch ((hw >> 6) & 3u) {
-        case 0: r[rd] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(v))); break;
-        case 1: r[rd] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(v))); break;
-        case 2: r[rd] = v & 0xFFFFu; break;
-        case 3: r[rd] = v & 0xFFu; break;
-        }
-        return true;
-    }
-
-    // REV, REV16, REVSH
-    if ((hw & 0xFF00u) == 0xBA00u) {
-        const unsigned rd = hw & 7u;
-        const uint32_t v = r[(hw >> 3) & 7u];
-        switch ((hw >> 6) & 3u) {
-        case 0: r[rd] = (v << 24) | ((v & 0xFF00u) << 8) | ((v >> 8) & 0xFF00u) | (v >> 24); break;
-        case 1: r[rd] = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); break;
-        case 3: {
-            const uint32_t h = ((v & 0xFFu) << 8) | ((v >> 8) & 0xFFu);
-            r[rd] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(h)));
-            break;
-        }
-        default: return false;
-        }
-        return true;
-    }
-
     return false;
 }
 
@@ -526,15 +390,17 @@ void svc(int n) {
     }
 }
 
+
+//kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
+
 /* Execute one instruction. r[15] holds the address of the current
    instruction; an instruction that reads pc must see r[15] + 4. */
 void step() {
     const uint32_t pc = r[15];            // Address of this instruction
     const uint32_t hw = read_mem(pc, 2);  // Read the first 16 bits
-    uint32_t next = pc + 2u;              // Default for a 16-bit instruction
+    uint32_t next = pc + 2u;             // Default for a 16-bit instruction
 
     if ((hw >> 11) >= 0x1Du) {
-        // 32-bit instruction (only BL is supported)
         const uint32_t hw2 = read_mem(pc + 2u, 2);
         next = pc + 4u;
 
@@ -546,18 +412,13 @@ void step() {
         // SVC uses the lowest 8 bits as the service number.
         svc(hw & 0xFFu);
     }
-    else if (execute_member_b(hw, 0, pc, next)) {
-        /* handled by B */
-    }
-    else if (execute_member_a(hw, pc, next)) {
-        /* handled by A */
-    }
-    else {
+    else if (!execute_member_b(hw, 0, pc, next)) {
+        // In the merged version, try the team's other handlers here.
         fault("UNDEFINED");
     }
 
     r[15] = next;  // Move to the next instruction
-    ++instret;
+    ++instret;  
 }
 
 } // namespace
