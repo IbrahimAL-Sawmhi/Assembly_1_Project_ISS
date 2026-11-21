@@ -1,7 +1,6 @@
 /* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
    Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
-/* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
-   Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -1582,7 +1581,7 @@ int main(int argc, char **argv)
     if (dis_asm) {
         disasm(); 
         return 0; 
-             }         // Ibrahim part goes here, disassembler
+             }         
 
     if (trace_file) {
         trace_fp = std::fopen(trace_file, "w");
