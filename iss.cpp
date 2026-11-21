@@ -157,11 +157,13 @@ void reset()
     r[14] = 0xFFFFFFFFu;
 }
 
-void set_nz(uint32_t x) { N = static_cast<int>(x >> 31); Z = (x == 0); }
 
+//it is used to uspdate teh 2 flags, if all zeros to set Z, basically used in ANDS, MOVS inst.
+void set_nz(uint32_t x) { N = static_cast<int>(x >> 31); Z = (x == 0); }
 //newly added 
 //computing 32 bit result and update all four arithmetic flags 
 //basice full adder
+
 uint32_t add_with_carry(uint32_t x, uint32_t y, unsigned carry_in){
     const uint64_t wide = static_cast<uint64_t>(x) + y + carry_in; //the full sum
     const uint32_t result = static_cast<uint32_t>(wide); //give the final answer in 32 bit, to pass to set_nz
@@ -181,6 +183,8 @@ uint32_t read_operand(unsigned reg){
     return r[reg];
 }
 
+//hvnkds 
+
 //writing the reult computed by add and mov to the corresponding register
 //that handle when teh destination reg are either pc od sp
 void write_alu_result(unsigned reg, uint32_t value, uint32_t &next){
@@ -188,6 +192,8 @@ void write_alu_result(unsigned reg, uint32_t value, uint32_t &next){
     else if(reg == 13) r[13] = value & ~3u; //we just clear the lowest 2 bits
     else r[reg] = value;
 }
+
+
 
 //conert to signed offset!?
 int32_t signed_field(uint32_t value, unsigned bits){
@@ -197,11 +203,12 @@ int32_t signed_field(uint32_t value, unsigned bits){
     return static_cast<int32_t>(value);
 }
 
+
 //handing the branching, using flags if branch is taen or not
 //it tells teh simulateor eitehr to take the branch 
 //NEEDS BETTER CLARIFICATION <YA YOUSTINA>
 bool condition_passed(unsigned cond){
-    switch(cond){
+     switch(cond){
         case 0x0: return Z;  //beq
         case 0x1: return !Z; //bne
         case 0x2: return C;  //bgeu
@@ -213,13 +220,14 @@ bool condition_passed(unsigned cond){
         case 0x8: return C && !Z; //i need to re understand it
         case 0x9: return !C || Z; //i need to re understand it
         case 0xA: return N == V;  //bge signed
-        case 0xB: return N != V;  //blt signed 
+        case 0xB: return N != V; //blt signed 
         case 0xC: return !Z && N == V;  //bgt signed 
         case 0xD: return Z || N != V;   //ble signed 
         default:  return false;
     }
 }
 
+//ready to explain up to here 
 //shift has 4 values here
 enum shift { Lsl, Lsr, Asr, Ror }; //left, right, 
 
