@@ -8,25 +8,47 @@
         .word   0x20040000        @ initial sp: top of RAM
         .word   _start            @ reset vector
 
+	.data
+prompt_a: .asciz "Enter first integer: "
+prompt_b: .asciz "Enter second integer: "
+res_msg:  .asciz "GCD: "
+newline:  .asciz "\n"	
+	
         .text
         .thumb_func
         .global _start
 
 _start:
+
+	@ 1. Prompt and read first integer (a)
+        ldr     r0, =prompt_a     @ r0 = address of prompt_a
+        svc     #0x11             @ SVC 0x11 = PUTS (print string)
 	
-	svc #0x15   @ SVC 0x15 = GETINT (read integer into r0)
-	mov r4,r0  @ r4 = a
+	svc #0x15  		 @ SVC 0x15 = GETINT (read integer into r0)
+	mov r4,r0 		 @ r4 = a
 	
+
+	@ 2. Prompt and read second integer (b)
+        ldr     r0, =prompt_b     @ r0 = address of prompt_b
+        svc     #0x11             @ SVC 0x11 = PUTS
 	svc #0x15  
-	mov r5, r0  @ r5 = b
+	mov r5, r0 		 @ r5 = b
 	
 
 	mov r0,r4
 	mov r1, r5
 	bl gcd        @ calling gcd
 	mov r4,r0
+
+	@ 4. Print "GCD: " + result + newline
+        ldr     r0, =res_msg      @ r0 = address of "GCD: "
+        svc     #0x11             @ SVC 0x11 = PUTS (overwrites r0!)
+        mov     r0, r4            @ restore GCD result into r0
+        svc     #0x12             @ SVC 0x12 = PUTINT (print int in r0)
+        ldr     r0, =newline      @ r0 = address of "\n"
+        svc     #0x11             @ SVC 0x11 = PUTS
 	
-	svc #0x12
+	
 	
 	movs r0, #0
 	svc #0x00
@@ -37,9 +59,9 @@ _start:
 		cmp r0,r1
 		beq gcd_done  @ here we compare r0 and r1 if they equal then go to don.
 
-		bhi a_greater
+		bhi a_greater @ unsigned compare: if a > b, jump to a_greater
 
-		subs r1,r1,r0
+		subs r1,r1,r0 @ else (a < b): b = b - a
 		b gcd
 
 a_greater:
