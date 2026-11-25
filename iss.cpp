@@ -444,6 +444,17 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
 }
 
 
+bool valid_mem_range(uint32_t addr, uint32_t count, size_t mem_size) {      // helper function to validate mem range
+    if (count == 0) {
+        return true;
+    }
+
+    if (count > mem_size || addr > mem_size - count) {
+        return false;
+    }
+    return true;
+}
+
 
 //kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
 void svc(int n)
@@ -460,15 +471,6 @@ void svc(int n)
     case 0x14: {                                 /* GETCHAR*/
         int ch = std::getchar();
 
-        // if (ch == '\r') {
-
-        //     int next_ch = std::getchar();
-        //     if (next_ch == '\n') {
-        //         ch = '\n';
-        //     } else {
-        //         if (next_ch != EOF) std::ungetc(next_ch, stdin);
-        //     }
-        // }
         if (ch == EOF) {
             r[0] = -1;
         } else {
@@ -498,6 +500,100 @@ void svc(int n)
             r[0] = 0;
         }
         break;
+    }
+
+    case 0x22: {                      /* READ */
+        uint32_t fd    = r[0];
+        uint32_t addr  = r[1];
+        uint32_t count = r[2];
+
+        if (fd != 0){       // checking descriptors, only 0 (stdin) 
+            r[0] = static_cast<uint32_t>(-9);
+            break;
+        }
+    
+    uint8_t temp[256];          // buffer
+    uint32_t to_read = (count > sizeof(temp)) ? sizeof(temp) : count;  // read up to 256 bytes
+
+
+
+    size_t n = std::fread(temp, 1, to_read, stdin);
+    if (std::ferror(stdin)) {
+        std::clearerr(stdin);
+        r[0] = static_cast<uint32_t>(-9);
+        break;
+    }
+
+    if (n == 0) {   // number of read is 0? return without touching memory
+        r[0] = 0;
+        break;
+    }
+
+    /* 3. Check only the n bytes actually read */
+    for (uint32_t i = 0; i < n; i++) {
+        uint8_t* cur_addr = mem_ptr(addr + i);
+        if (!cur_addr) {
+            fault("BUS");
+            break;
+        }
+    }
+
+    /* 4. Write directly through mem_ptr so the trace log doesn't record it */
+    uint8_t *dst = mem_ptr(addr);
+    for (size_t i = 0; i < n; i++) {
+        dst[i] = temp[i];
+    }
+
+    r[0] = static_cast<uint32_t>(n);
+    break;
+    }
+
+
+    case 0x23: {                         /* WRITE */ 
+        uint32_t fd    = r[0];
+        uint32_t addr  = r[1];
+        uint32_t count = r[2];
+
+
+        if (fd != 1 && fd != 2) {       // checking descriptors, only 1 (stdout) and 2 (stderr) valid
+            r[0] = static_cast<uint32_t>(-9);
+            break;
+        }
+
+        // if r[2] / count == 0, no memory touched
+        if (count == 0) {
+            r[0] = 0;
+            break;
+        }
+
+        // validatig the buffer before writing anything
+        if (!valid_mem_range(addr, count)) {
+            r[0] = static_cast<uint32_t>(-9);
+            break;
+        }
+
+
+        const uint8_t *buffer = mem_ptr(addr);
+        FILE *stream = (fd == 1) ? stdout : stderr; // 1 for stdout 2 for stderr
+
+        // using fwrite to write in the stream
+
+        size_t written = std::fwrite(buffer, 1, count, stream);
+        if (written != count || std::ferror(stream)) {     // check if fwrite failed
+            std::clearerr(stream);              // clear the error flag
+            r[0] = static_cast<uint32_t>(-9);   
+            break;
+        }
+
+        r[0] = static_cast<uint32_t>(written);      // r[0] number of written bytes
+        break;
+    }
+
+    case 0x30: {                                    /* INSTRET */
+    uint64_t count = ++instret; // includes this SVC
+    r[0] = static_cast<uint32_t>(count);
+    r[1] = static_cast<uint32_t>(count >> 32);
+    break;
     }
 
         default:   fault("UNDEFINED");
