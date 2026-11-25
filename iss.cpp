@@ -1,5 +1,6 @@
 /* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
-   Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
+   Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump 
+   Run Pyhton Tests: python3 public-tests/run_tests.py --iss "./iss" */
 
 #include <cstdio>
 #include <cstdlib>
@@ -444,13 +445,16 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
 }
 
 
-bool valid_mem_range(uint32_t addr, uint32_t count, size_t mem_size) {      // helper function to validate mem range
-    if (count == 0) {
-        return true;
-    }
+bool is_mapped_range(uint32_t addr, uint32_t count)     // helper function 
+{
+    uint64_t start = addr;
+    uint64_t end = start + count; // safe in uint64_t, no 32-bit wrap
+    if (end > 0x100000000ULL) return false;
 
-    if (count > mem_size || addr > mem_size - count) {
-        return false;
+    for (uint64_t a = start; a < end; a++) {
+        if (!mem_ptr(static_cast<uint32_t>(a))) {
+            return false;
+        }
     }
     return true;
 }
@@ -529,16 +533,15 @@ void svc(int n)
         break;
     }
 
-    /* 3. Check only the n bytes actually read */
+    // Check only the n bytes actually read, and check if they read in RAM, not ROM, and give fault accordingly 
     for (uint32_t i = 0; i < n; i++) {
-        uint8_t* cur_addr = mem_ptr(addr + i);
-        if (!cur_addr) {
-            fault("BUS");
-            break;
+        uint64_t a = static_cast<uint64_t>(addr) + i;
+        if (a < RAM_BASE || a >= static_cast<uint64_t>(RAM_BASE) + RAM_SIZE) {
+        fault("BUS");
         }
     }
 
-    /* 4. Write directly through mem_ptr so the trace log doesn't record it */
+    // Write directly through mem_ptr so the trace log doesn't record it 
     uint8_t *dst = mem_ptr(addr);
     for (size_t i = 0; i < n; i++) {
         dst[i] = temp[i];
@@ -567,7 +570,7 @@ void svc(int n)
         }
 
         // validatig the buffer before writing anything
-        if (!valid_mem_range(addr, count)) {
+        if (!is_mapped_range(addr, count)) {
             r[0] = static_cast<uint32_t>(-9);
             break;
         }
@@ -590,17 +593,23 @@ void svc(int n)
     }
 
     case 0x30: {                                    /* INSTRET */
-    uint64_t count = ++instret; // includes this SVC
+    uint64_t count = instret + 1;   // includes this SVC; step() increments once at end
     r[0] = static_cast<uint32_t>(count);
     r[1] = static_cast<uint32_t>(count >> 32);
     break;
-    }
-
+        }
+    case 0x40: {                                        /* DUMP_REGS */
+        for (int i = 0; i < 13; i++) {
+            std::fprintf(stderr, "r%d=%08x ", i, r[i]);
+        }
+        std::fprintf(stderr, "sp=%08x lr=%08x pc=%08x NZCV=%d%d%d%d\n",
+                     r[13], r[14], r[15], N, Z, C, V);
+        break;
+        }
         default:   fault("UNDEFINED");
     }
 }
 
-//
 
 
 const char* reg_name(int r)
