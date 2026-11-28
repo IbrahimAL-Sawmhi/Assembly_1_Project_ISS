@@ -116,8 +116,6 @@ uint32_t read_operand(unsigned reg){
     return r[reg];
 }
 
-//hvnkds 
-
 //writing the reult computed by add and mov to the corresponding register
 //that handle when teh destination reg are either pc od sp
 void write_alu_result(unsigned reg, uint32_t value, uint32_t &next){
