@@ -427,6 +427,47 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         write_alu_result(13, value, next);
         return true;
     }
+    //cp3 added instructions 
+    //SXTH, SXTB, UXTH, UXTB
+    if((hw & 0xff00u) == 0xB200u){
+        const unsigned rd = hw & 7u; // masking with teh lowest 3 bits (2,0)
+        const unsigned rm = (hw >> 3) & 7u; // same idea but we shift the bit we need to the most right
+        const uint32_t value = r[rm];
+        const uint32_t byte = value & 0xffu; //keed the byte(lowest 8 bit)
+        const uint32_t halfword = value & 0xffffu; //same but 16 
+
+        //read the operation, exist in bits 6,7
+
+        int op = (hw>>6) & 3u; //mast the 2 bits of op
+        switch(op){
+            //sxth
+            case 0:
+            r[rd] = static_cast<uint32_t>(signed_field(halfword, 16));
+            break;
+            //sxtb
+            case 1:
+           r[rd] = static_cast<uint32_t>(signed_field(byte, 8));
+            break;
+             //uxth
+            case 2:
+            r[rd] = halfword;
+            break;
+            //uxtb
+            case 3:
+            r[rd] = byte;
+            break;
+        }
+        return true;
+    }
+    //REV implementation 
+    if((hw & 0xFFC0u) == 0xBA00u){
+        const unsigned rd = hw & 7u; // masking with teh lowest 3 bits (2,0)
+        const unsigned rm = (hw >> 3) & 7u; // same idea but we shift the bit we need to the most right
+        const uint32_t value = r[rm];
+         r[rd] = ((value & 0x000000FFu) << 24) | ((value & 0x0000FF00u) << 8)
+              | ((value & 0x00FF0000u) >> 8) | ((value & 0xFF000000u) >> 24);
+        return true; 
+    }
 
     // Conditional B. Condition E is undefined. Condition F is SVC.
     if ((hw & 0xF000u) == 0xD000u) {
