@@ -506,51 +506,63 @@ void svc(int n)
         break;
     }
 
-    case 0x22: {                      /* READ */
+case 0x22: {                      /* READ */
         uint32_t fd    = r[0];
         uint32_t addr  = r[1];
         uint32_t count = r[2];
 
-        if (fd != 0){       // checking descriptors, only 0 (stdin) 
+        if (fd != 0) {                // checking descriptors, only 0 (stdin)
             r[0] = static_cast<uint32_t>(-9);
             break;
         }
-    
-    uint8_t temp[256];          // buffer
-    uint32_t to_read = (count > sizeof(temp)) ? sizeof(temp) : count;  // read up to 256 bytes
 
+        uint8_t temp[256];
+        uint32_t total = 0;
+        bool error = false;
 
+        while (total < count) {
+            uint32_t remaining = count - total;
+            uint32_t to_read = (remaining > sizeof(temp)) ? sizeof(temp) : remaining;
 
-    size_t n = std::fread(temp, 1, to_read, stdin);
-    if (std::ferror(stdin)) {
-        std::clearerr(stdin);
-        r[0] = static_cast<uint32_t>(-9);
-        break;
-    }
+            size_t n = std::fread(temp, 1, to_read, stdin);
+            if (std::ferror(stdin)) {
+                std::clearerr(stdin);
+                r[0] = static_cast<uint32_t>(-9);
+                error = true;
+                break;
+            }
 
-    if (n == 0) {   // number of read is 0? return without touching memory
-        r[0] = 0;
-        break;
-    }
+            if (n == 0) {             // EOF reached with no new bytes
+                break;
+            }
 
-    // Check only the n bytes actually read, and check if they read in RAM, not ROM, and give fault accordingly 
-    for (uint32_t i = 0; i < n; i++) {
-        uint64_t a = static_cast<uint64_t>(addr) + i;
-        if (a < RAM_BASE || a >= static_cast<uint64_t>(RAM_BASE) + RAM_SIZE) {
-        fault("BUS");
+            // Check only the n bytes actually read against RAM bounds at addr + total
+            for (size_t i = 0; i < n; i++) {
+                uint64_t a = static_cast<uint64_t>(addr) + total + i;
+                if (a < RAM_BASE || a >= static_cast<uint64_t>(RAM_BASE) + RAM_SIZE) {
+                    fault("BUS");
+                }
+            }
+
+            // Write directly through mem_ptr so the trace log doesn't record it
+            uint8_t *dst = mem_ptr(addr + total);
+            for (size_t i = 0; i < n; i++) {
+                dst[i] = temp[i];
+            }
+
+            total += static_cast<uint32_t>(n);
+
+            if (n < to_read) {        // stdin ended before fulfilling the full chunk
+                break;
+            }
         }
-    }
 
-    // Write directly through mem_ptr so the trace log doesn't record it 
-    uint8_t *dst = mem_ptr(addr);
-    for (size_t i = 0; i < n; i++) {
-        dst[i] = temp[i];
-    }
+        if (!error) {
+            r[0] = total;
+        }
 
-    r[0] = static_cast<uint32_t>(n);
-    break;
-    }
-
+        break;
+}
 
     case 0x23: {                         /* WRITE */ 
         uint32_t fd    = r[0];
@@ -571,7 +583,8 @@ void svc(int n)
 
         // validatig the buffer before writing anything
         if (!is_mapped_range(addr, count)) {
-            r[0] = static_cast<uint32_t>(-9);
+            //r[0] = static_cast<uint32_t>(-9);
+            fault("BUS");
             break;
         }
 
