@@ -1,10 +1,18 @@
-## Member A - Ibrahim Nasser (Branch: CPA)
--**Tumb Assembly Program: ** Wrote the 'gcd' program in ARM COrtex-M0 Thumb assembly and created its '.dump' file ('gcd.dump').
--**Disassembler (`disasm()`):** Implemented the instruction decoder and disassembler to decode and print all 43 Thumb instructions (including 32-bit `BL`) from the `.text` section.
-- **Instruction Execution (`step()`):** Implemented the execution logic for all memory and stack instructions:
-  - Loads and stores (`LDR`, `LDRB`, `LDRH`, `LDRSB`, `LDRSH`, `STR`, `STRB`, `STRH`)
-  - Multiple-register and stack operations (`PUSH`, `POP`, `STMIA`, `LDMIA`).
-  - 
+## Ibrahim Nasser - Member A
+Member A — Ibrahim Nasser
+
+CP1:
+- I wrote my assigned Thumb Assembly program and generated its section dump.
+- I tracked .text section boundaries (text_start, text_end) in load_dump() and implemented the full 43-instruction Thumb decoder and --disasm disassembler matching objdump.
+
+CP2:
+- Implemented single-register loads (LDR, LDRB, LDRH, LDRSB, LDRSH) and stores (STR, STRB, STRH) in step().
+- Implemented stack PUSH and POP execution, including the INVSTATE check when popping pc.
+
+CP3:
+- mplemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
+- Integrated memory operations with the team's code in step() and wrote edge-case assembly tests (A_LDMIA, A_LDRSB_LDRSH).
+
 ### Youstina Saleh — Member B
 
 - **CP1:** I converted my Count and Sum program from RARS to Thumb assembly and added the dump file.
