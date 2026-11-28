@@ -1,6 +1,7 @@
 /* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
    Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
-
+/* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
+   Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -32,6 +33,10 @@ uint32_t seed = 2463534242;
 const char* cpu = "m0";
 const char* program = NULL;
 
+
+// Member A
+uint64_t cycles = 0;
+int step_mem_accesses = 0;
 
 struct MemWrite {           // to trace memory writes effecitvely
     uint32_t addr;  
@@ -110,17 +115,18 @@ void load_dump(const char *path)
         char *s = line;
         while (*s == ' ') s++;
 
-        std::string text_line(s);
-        if (text_line.find("Hex dump of section") == 0)
+        std::string text_line(s); // text_line contain everything from s till the null terminator
+        if (text_line.find("Hex dump of section") == 0) // return index where it starts 0
         {
-            inside_text = (text_line.find("'.text'") != std::string::npos);
-            continue;
+            inside_text = (text_line.find("'.text'") != std::string::npos); // will return true of fase
+            continue; // skips the rest of while loop, because header line has no hex bytes to load so we jump to next line
         }
 
-        if (std::strncmp(s, "0x", 2) != 0) continue;     /* headers, blank lines */
-        uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16));
+      
+        if (std::strncmp(s, "0x", 2) != 0) continue;     /* headers, blank lines */  // compare the first two characters with 0x, if match return 0
+        uint32_t addr = static_cast<uint32_t>(std::strtoul(s, &s, 16));  // string to unsigned long, and &s  automatically moves the pointer s forward
 
-        if (inside_text && !started)
+        if (inside_text && !started) // this menas we reach first address
         {
             text_start = addr;
             started = true;
@@ -128,12 +134,13 @@ void load_dump(const char *path)
 
         s++;                                             /* the space after the address */
 
-        for (int i = 0; i + 1 < 35 && s[i] && s[i] != '\n'; ) {
+        for (int i = 0; i + 1 < 35 && s[i] && s[i] != '\n'; )  // full row has 4 groups of 8 hex sepreated by 3 spaces so 35, we stop before 35 to not read the ascii after it.
+        {
             if (s[i] == ' ') { i++; continue; }
             unsigned byte;
-            if (std::sscanf(s + i, "%2x", &byte) != 1) break;
+            if (std::sscanf(s + i, "%2x", &byte) != 1) break; // reads 2 hexa starting at s+1 and store the value in byte ,, string scan formmat
             uint8_t *p = mem_ptr(addr++);
-            if (!p) { std::fprintf(stderr, "load error\n"); std::exit(253); }
+            if (!p) { std::fprintf(stderr, "load error\n"); std::exit(253); } 
             *p = static_cast<uint8_t>(byte);
 
             i += 2;
@@ -156,13 +163,11 @@ void reset()
     r[14] = 0xFFFFFFFFu;
 }
 
-
-//it is used to uspdate teh 2 flags, if all zeros to set Z, basically used in ANDS, MOVS inst.
 void set_nz(uint32_t x) { N = static_cast<int>(x >> 31); Z = (x == 0); }
+
 //newly added 
 //computing 32 bit result and update all four arithmetic flags 
 //basice full adder
-
 uint32_t add_with_carry(uint32_t x, uint32_t y, unsigned carry_in){
     const uint64_t wide = static_cast<uint64_t>(x) + y + carry_in; //the full sum
     const uint32_t result = static_cast<uint32_t>(wide); //give the final answer in 32 bit, to pass to set_nz
@@ -182,8 +187,6 @@ uint32_t read_operand(unsigned reg){
     return r[reg];
 }
 
-//hvnkds 
-
 //writing the reult computed by add and mov to the corresponding register
 //that handle when teh destination reg are either pc od sp
 void write_alu_result(unsigned reg, uint32_t value, uint32_t &next){
@@ -191,8 +194,6 @@ void write_alu_result(unsigned reg, uint32_t value, uint32_t &next){
     else if(reg == 13) r[13] = value & ~3u; //we just clear the lowest 2 bits
     else r[reg] = value;
 }
-
-
 
 //conert to signed offset!?
 int32_t signed_field(uint32_t value, unsigned bits){
@@ -202,12 +203,11 @@ int32_t signed_field(uint32_t value, unsigned bits){
     return static_cast<int32_t>(value);
 }
 
-
 //handing the branching, using flags if branch is taen or not
 //it tells teh simulateor eitehr to take the branch 
 //NEEDS BETTER CLARIFICATION <YA YOUSTINA>
 bool condition_passed(unsigned cond){
-     switch(cond){
+    switch(cond){
         case 0x0: return Z;  //beq
         case 0x1: return !Z; //bne
         case 0x2: return C;  //bgeu
@@ -219,14 +219,13 @@ bool condition_passed(unsigned cond){
         case 0x8: return C && !Z; //i need to re understand it
         case 0x9: return !C || Z; //i need to re understand it
         case 0xA: return N == V;  //bge signed
-        case 0xB: return N != V; //blt signed 
+        case 0xB: return N != V;  //blt signed 
         case 0xC: return !Z && N == V;  //bgt signed 
         case 0xD: return Z || N != V;   //ble signed 
         default:  return false;
     }
 }
 
-//ready to explain up to here 
 //shift has 4 values here
 enum shift { Lsl, Lsr, Asr, Ror }; //left, right, 
 
@@ -283,9 +282,7 @@ some edits inside the step function
 */
 
 // Return false so step() can pass other instructions to the team handlers.
-bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
-                      uint32_t &next)
-{
+bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,     uint32_t &next)       {
     // BL: two halfwords. Reconstruct the signed 25-bit byte offset.
     if ((hw & 0xF800u) == 0xF000u && (hw2 & 0xD000u) == 0xD000u) {
         const uint32_t s = (hw >> 10) & 1u;
@@ -459,16 +456,15 @@ void svc(int n)
     case 0x13: std::printf("0x%08X", r[0]); break;      /* PUTHEX*/
     case 0x14: {                                 /* GETCHAR*/
         int ch = std::getchar();
+        if (ch == '\r') {
 
-        // if (ch == '\r') {
-
-        //     int next_ch = std::getchar();
-        //     if (next_ch == '\n') {
-        //         ch = '\n';
-        //     } else {
-        //         if (next_ch != EOF) std::ungetc(next_ch, stdin);
-        //     }
-        // }
+            int next_ch = std::getchar();
+            if (next_ch == '\n') {
+                ch = '\n';
+            } else {
+                if (next_ch != EOF) std::ungetc(next_ch, stdin);
+            }
+        }
         if (ch == EOF) {
             r[0] = -1;
         } else {
@@ -545,7 +541,7 @@ void disasm()
                 uint32_t I1    = ~(J1 ^ S) & 0x1;
                 uint32_t I2    = ~(J2 ^ S ) & 0x1;
 
-                int32_t off = (int32_t) ((S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1)); // int32_t  is guaranteed to be exaclty 32 bit signed.
+                int32_t off = (int32_t) ((S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1)); // int32_t  is guaranteed to be exaclty 32 bit signed. We shift imm11 to right by one to make it 2 byte aligned 0
                 if(S) off = off | 0xFE000000; //this will sign extend 25 bits to 32 bits
 
                 uint32_t target = (pc +4 ) +off;
@@ -651,7 +647,7 @@ void disasm()
         int rd = hw &0x7;
         if(imm5 ==0)
         {
-                std::printf("%08x: %04x     \tmovs\t%s, %s\n",pc, hw, reg_name(rd), reg_name(rm));
+                std::printf("%08x: %04x     \tmovs\t%s, %s\n",pc, hw, reg_name(rd), reg_name(rm)); // since shift by 0 does nothing so it is like mov isnstruction
         }
         else
         {
@@ -704,13 +700,7 @@ void disasm()
         }
 
 
-        else if ((hw & 0xF800) == 0xE000) // B <label> (unconditional)
-        {
-          int32_t off = hw & 0x7FF;
-           if (off & 0x400) off -= 0x800; // sign-extend 11 bits
-          uint32_t target = (pc + 4) + (off * 2);
-          std::printf("%08x: %04x     \tb\t%x\n", pc, hw, target);
-        }
+       
 
 
        else if ((hw & 0xFFC0) == 0x43C0)  // MVNS <Rd>, <Rm>
@@ -839,6 +829,16 @@ void disasm()
             std::printf("%08x: %04x     \tuxtb\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
         }
 
+
+
+        else if((hw & 0xFFC0) == 0xB280)  // UXTH <Rd>, <Rm>
+        {
+            int rm = (hw >> 3) & 0x7;
+            int rd = hw & 0x7;
+            std::printf("%08x: %04x     \tuxth\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
+
+        }
+
         else if((hw & 0xFFC0) == 0xBA00) // REV <Rd>, <Rm>
         {
             int rm = (hw >> 3) & 0x7;
@@ -922,13 +922,7 @@ void disasm()
 
         }
 
-        else if((hw & 0xFFC0) == 0xB280)  // UXTH <Rd>, <Rm>
-        {
-            int rm = (hw >> 3) & 0x7;
-            int rd = hw & 0x7;
-            std::printf("%08x: %04x     \tuxth\t%s, %s\n", pc, hw, reg_name(rd), reg_name(rm));
-
-        }
+        
 
 
         else if((hw & 0xFF87) == 0x4780)  // BLX <Rm>
@@ -1010,6 +1004,8 @@ void disasm()
 
         else if((hw &0xFE00) == 0xB400)  // PUSH <registers>
         {
+
+            /* The registers are stored in sequen000ce, the lowest-numbered register to the lowest memory address, through to the highest-numbered register to the highest memory address*/
                 std::printf("%08x: %04x     \tpush\t{", pc, hw);
                 bool first = true;
                 for(int i =0 ; i < 8; i++) // The list register is 8 bits, so if a bit is one this means prints that register.
@@ -1133,10 +1129,17 @@ void disasm()
             int cond = (hw >> 8) & 0xF;
             int32_t off = hw & 0xFF;
             if(off & 0x80) off =  off - 0x100; //if bit 7 is 1 , then off is a negative 8_bit two's complemented, so we subtract 0x100 to make it in its tru negative value.
-            uint32_t target = pc +4 + (off*2);
+            uint32_t target = pc +4 + (off*2); // appending 0 by mul by 2
             std::printf("%08x: %04x     \tb%s\t%x\n", pc, hw, cond_names[cond], target);
         }
 
+         else if ((hw & 0xF800) == 0xE000) // B <label> (unconditional),  does not return save anything in lr
+        {
+          int32_t off = hw & 0x7FF;
+           if (off & 0x400) off -= 0x800; // sign-extend 11 bits
+          uint32_t target = (pc + 4) + (off * 2);  // padding 0
+          std::printf("%08x: %04x     \tb\t%x\n", pc, hw, target);
+        }
 
         
         else
@@ -1147,7 +1150,7 @@ void disasm()
 
             pc +=2;
 
-        }
+        
 
 
 
@@ -1211,10 +1214,11 @@ void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const ui
     std::fprintf(trace_fp, " NZCV=%d%d%d%d\n", N, Z, C, V);     // print the values of the flags 
     //std::fflush(trace_fp);      // it is needed because SVC such as EXIT exits immediately without going to main, flushing before the exit is safe
 }
+
 void step()
 {
 
-
+    step_mem_accesses = 0; // resetting memory accesses
 
     uint32_t pc = r[15];
     uint32_t hw = read_mem(pc, 2);
@@ -1263,12 +1267,15 @@ void step()
     }
 
 
+
     else if((hw & 0xF800) == 0x6800) // LDR <Rt>, [<Rn>, #<imm5>] 
         {
             uint32_t imm5 = ((hw >> 6) & 0x1F) << 2;
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + imm5, 4);
+
+            step_mem_accesses++;
         }
 
 
@@ -1279,6 +1286,8 @@ void step()
             int rn = (hw >>3) & 0x7;
             int rt = hw & 0x7;;
             r[rt] = read_mem(r[rn] +r[rm], 4);
+
+             step_mem_accesses++;
         }
 
 
@@ -1288,6 +1297,8 @@ void step()
             int rt = (hw >> 8) & 0x7;
             uint32_t imm8 = (hw & 0xFF) << 2; // to match the r[13] which is also uint32
             r[rt] = read_mem(r[13] +imm8, 4);
+
+             step_mem_accesses++;
         }
 
 
@@ -1296,8 +1307,10 @@ void step()
         {
             int rt   = (hw >> 8) & 0x7;
             uint32_t imm8 = (hw & 0xFF) << 2;
-            uint32_t base = ((pc+4) /4) *4;  //this is to align the address
+            uint32_t base = ((pc+4) /4) *4;  //this is to align the address, 4 byte aligned PC.
             r[rt] = read_mem(base+imm8, 4); // it does not read an instruction
+
+             step_mem_accesses++;
            
         }
         
@@ -1307,6 +1320,8 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + r[rm], 1);
+
+             step_mem_accesses++;
         }
 
         
@@ -1316,6 +1331,8 @@ void step()
             int rn = (hw  >> 3) & 7;
             int rt = hw & 7;
             r[rt] = read_mem(r[rn] + imm5,1);
+
+             step_mem_accesses++;
         }
 
         
@@ -1325,6 +1342,8 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + r[rm], 2);
+
+             step_mem_accesses++;
         }
 
 
@@ -1335,6 +1354,8 @@ void step()
             int rn   = (hw >> 3) & 0x7;
             int rt   = hw & 0x7;
             r[rt] = read_mem(r[rn] +imm5,2);
+
+             step_mem_accesses++;
           
         }
 
@@ -1344,14 +1365,18 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             r[rt] = (int8_t) read_mem(r[rn] + r[rm], 1); // becaseu we want an 1 signed byte, and read_mem return uint32
+
+             step_mem_accesses++;
         }
 
-        else if ((hw & 0xFE00) == 0x5E00)
+        else if ((hw & 0xFE00) == 0x5E00) //LDRSH <Rt>, [<Rn>, <Rm>]
         {
             int rm = (hw >> 6) & 7;
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             r[rt] = (int16_t) read_mem(r[rn] + r[rm], 2);
+
+             step_mem_accesses++;
         }
 
         else if ((hw & 0xF800) == 0x6000) // STR Rt, [Rn, #imm5]
@@ -1360,6 +1385,8 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn]+imm5, r[rt],4);
+
+             step_mem_accesses++;
         }
 
         else if((hw & 0xF800) == 0x9000) //STR Rt, [SP, #imm8]
@@ -1367,6 +1394,8 @@ void step()
             int rt = (hw >> 8) &7;
             uint32_t imm8 = (hw & 0xFF) << 2;
             write_mem(r[13] + imm8, r[rt], 4);
+
+             step_mem_accesses++;
         }
 
 
@@ -1376,6 +1405,8 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn] + r[rm], r[rt], 4);
+
+             step_mem_accesses++;
         }
 
         else if((hw & 0xF800) == 0x8000) // STRH Rt, [Rn, #imm5]
@@ -1384,6 +1415,8 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             write_mem(r[rn] + imm5, r[rt] & 0xFFFFu, 2);
+
+             step_mem_accesses++;
         }
         
 
@@ -1393,6 +1426,8 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt =hw & 7;
             write_mem(r[rn]+ r[rm], r[rt] & 0xFFFFu, 2); 
+
+             step_mem_accesses++;
         }
 
         else if ((hw & 0xF800) == 0x7000) // STRB Rt, [Rn, #imm5]
@@ -1401,6 +1436,8 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             write_mem(r[rn] + imm5, r[rt] & 0xFFu, 1);
+
+             step_mem_accesses++;
         }
 
         else if ((hw & 0xFE00) == 0x5400)  // STRB Rt, [Rn, Rm]
@@ -1409,6 +1446,8 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn] + r[rm], r[rt] & 0xFFu, 1);
+
+             step_mem_accesses++;
         }
 
         else if((hw &0xFE00) == 0xB400)  // PUSH <registers>
@@ -1423,6 +1462,8 @@ void step()
             {
                 addr = addr -4; // move down the stack 4 bytes
                 write_mem(addr, r[14], 4); // save lr to RAM
+
+                 step_mem_accesses++;
             }
 
             for(int i =7; i >=0; i--)
@@ -1431,6 +1472,8 @@ void step()
                 {
                     addr = addr -4;
                     write_mem(addr, r[i], 4); 
+
+                     step_mem_accesses++;
                 }
             }
 
@@ -1451,6 +1494,8 @@ void step()
                     {
                         r[i] = read_mem(addr, 4);
                         addr +=4;
+
+                         step_mem_accesses++;
                     }
                 }
 
@@ -1460,6 +1505,8 @@ void step()
                     addr +=4;
                     if(!(val & 1)) fault ("INVSTATE");
                     next = val & ~1u;
+
+                     step_mem_accesses++;
                 }
 
                 r[13] = addr;
@@ -1480,6 +1527,8 @@ void step()
                 {
                     write_mem(addr, r[i], 4);
                     addr = addr +4;
+
+                     step_mem_accesses++;
                 }
             }
 
@@ -1500,12 +1549,16 @@ void step()
                 {
                     r[i] = read_mem(addr,4);
                     addr = addr +4;
+
+                     step_mem_accesses++;
                 }
             }
 
             if(!(regs & (1 << rn)))
             {
                 r[rn] = addr;
+
+                 
             }
         }
 
@@ -1520,9 +1573,10 @@ void step()
     instret++;
     /* TODO: write a trace line here when --trace is given (section 6) */
 
-
+    cycles += 1 + step_mem_accesses;
 }
 
+}
 // this function parses the arguments from the command line
 
 void parse_options(int argc, char** argv)           // member C, i put the parsing in a function for clarity
@@ -1581,7 +1635,7 @@ int main(int argc, char **argv)
     if (dis_asm) {
         disasm(); 
         return 0; 
-             }         
+             }         // Ibrahim part goes here, disassembler
 
     if (trace_file) {
         trace_fp = std::fopen(trace_file, "w");
