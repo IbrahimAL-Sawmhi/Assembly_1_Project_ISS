@@ -459,7 +459,7 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         return true;
     }
     //REV implementation 
-    if((hw & 0xffc0u) == 0xBA00u){
+    if((hw & 0xFFC0u) == 0xBA00u){
         const unsigned rd = hw & 7u; // masking with teh lowest 3 bits (2,0)
         const unsigned rm = (hw >> 3) & 7u; // same idea but we shift the bit we need to the most right
         const uint32_t value = r[rm];
