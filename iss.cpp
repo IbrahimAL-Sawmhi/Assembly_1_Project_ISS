@@ -440,7 +440,23 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,     uint32_t &next
     return false;
 }
 
+// Member-A, for extension 2.
+void dump_mem(uint32_t addr, uint32_t len)
+{
+    for(uint32_t i = 0; i <len; i++)
+    {
+        //every 16 bytes we sill start a new row with 8 digit hex address
+        if(i % 16 == 0)
+        {
+            if (i > 0) std::fprintf(stderr, "\n");
+            std::fprintf(stderr, "%08x:", addr + i);
+        }
+        // reading 1 byte and print it as 2 hex digit
+        std::fprintf(stderr, " %02x", read_mem(addr + i, 1));
+    }
 
+    if(len > 0) std::fprintf(stderr, "\n");
+}
 
 //kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
 void svc(int n)
@@ -1160,6 +1176,8 @@ void disasm()
 }
 
 
+
+
 /* Execute one instruction. r[15] holds the address of the current
    instruction; an instruction that reads pc must see r[15] + 4. */
 
@@ -1506,6 +1524,7 @@ void step()
                     if(!(val & 1)) fault ("INVSTATE");
                     next = val & ~1u;
 
+                    cycles += 2; // this is for the taken branch penalty
                      step_mem_accesses++;
                 }
 
