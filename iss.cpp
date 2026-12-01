@@ -33,6 +33,8 @@ uint32_t seed = 2463534242;
 const char* cpu = "m0";
 const char* program = NULL;
 
+uint64_t cycles = 0;
+int step_mem_accesses = 0;
 
 struct MemWrite {           // to trace memory writes effecitvely
     uint32_t addr;  
@@ -488,7 +490,6 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
     return false;
 }
 
-
 bool is_mapped_range(uint32_t addr, uint32_t count)     // helper function 
 {
     uint64_t start = addr;
@@ -504,6 +505,24 @@ bool is_mapped_range(uint32_t addr, uint32_t count)     // helper function
 }
 
 
+// Member-A, for extension 2.
+void dump_mem(uint32_t addr, uint32_t len)
+{
+    for(uint32_t i = 0; i <len; i++)
+    {
+        //every 16 bytes we sill start a new row with 8 digit hex address
+        if(i % 16 == 0)
+        {
+            if (i > 0) std::fprintf(stderr, "\n");
+            std::fprintf(stderr, "%08x:", addr + i);
+        }
+        // reading 1 byte and print it as 2 hex digit
+        std::fprintf(stderr, " %02x", read_mem(addr + i, 1));
+    }
+
+    if(len > 0) std::fprintf(stderr, "\n");
+}
+
 //kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
 void svc(int n)
 {
@@ -518,6 +537,16 @@ void svc(int n)
     case 0x13: std::printf("0x%08X", r[0]); break;      /* PUTHEX*/
     case 0x14: {                                 /* GETCHAR*/
         int ch = std::getchar();
+
+        if (ch == '\r') {
+
+            int next_ch = std::getchar();
+            if (next_ch == '\n') {
+                ch = '\n';
+            } else {
+                if (next_ch != EOF) std::ungetc(next_ch, stdin);
+            }
+        }
 
         if (ch == EOF) {
             r[0] = -1;
@@ -1309,7 +1338,7 @@ void disasm()
 
             pc +=2;
 
-        }
+        
 
 
 
@@ -1317,6 +1346,8 @@ void disasm()
 
     }
 }
+
+
 
 
 /* Execute one instruction. r[15] holds the address of the current
@@ -1376,7 +1407,7 @@ void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const ui
 void step()
 {
 
-
+    step_mem_accesses = 0; // resetting memory accesses
     uint32_t pc = r[15];
     uint32_t hw = read_mem(pc, 2);
     uint32_t hw2 = 0;
@@ -1430,6 +1461,7 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + imm5, 4);
+            step_mem_accesses++;
         }
 
 
@@ -1440,6 +1472,7 @@ void step()
             int rn = (hw >>3) & 0x7;
             int rt = hw & 0x7;;
             r[rt] = read_mem(r[rn] +r[rm], 4);
+            step_mem_accesses++;
         }
 
 
@@ -1449,6 +1482,7 @@ void step()
             int rt = (hw >> 8) & 0x7;
             uint32_t imm8 = (hw & 0xFF) << 2; // to match the r[13] which is also uint32
             r[rt] = read_mem(r[13] +imm8, 4);
+            step_mem_accesses++;
         }
 
 
@@ -1459,6 +1493,7 @@ void step()
             uint32_t imm8 = (hw & 0xFF) << 2;
             uint32_t base = ((pc+4) /4) *4;  //this is to align the address
             r[rt] = read_mem(base+imm8, 4); // it does not read an instruction
+            step_mem_accesses++;
            
         }
         
@@ -1468,6 +1503,7 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + r[rm], 1);
+            step_mem_accesses++;
         }
 
         
@@ -1477,6 +1513,7 @@ void step()
             int rn = (hw  >> 3) & 7;
             int rt = hw & 7;
             r[rt] = read_mem(r[rn] + imm5,1);
+            step_mem_accesses++;
         }
 
         
@@ -1486,6 +1523,7 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + r[rm], 2);
+            step_mem_accesses++;
         }
 
 
@@ -1496,6 +1534,7 @@ void step()
             int rn   = (hw >> 3) & 0x7;
             int rt   = hw & 0x7;
             r[rt] = read_mem(r[rn] +imm5,2);
+            step_mem_accesses++;
           
         }
 
@@ -1505,6 +1544,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             r[rt] = (int8_t) read_mem(r[rn] + r[rm], 1); // becaseu we want an 1 signed byte, and read_mem return uint32
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xFE00) == 0x5E00)
@@ -1513,6 +1553,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             r[rt] = (int16_t) read_mem(r[rn] + r[rm], 2);
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xF800) == 0x6000) // STR Rt, [Rn, #imm5]
@@ -1521,6 +1562,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn]+imm5, r[rt],4);
+            step_mem_accesses++;
         }
 
         else if((hw & 0xF800) == 0x9000) //STR Rt, [SP, #imm8]
@@ -1528,6 +1570,7 @@ void step()
             int rt = (hw >> 8) &7;
             uint32_t imm8 = (hw & 0xFF) << 2;
             write_mem(r[13] + imm8, r[rt], 4);
+            step_mem_accesses++;
         }
 
 
@@ -1537,6 +1580,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn] + r[rm], r[rt], 4);
+            step_mem_accesses++;
         }
 
         else if((hw & 0xF800) == 0x8000) // STRH Rt, [Rn, #imm5]
@@ -1545,6 +1589,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             write_mem(r[rn] + imm5, r[rt] & 0xFFFFu, 2);
+            step_mem_accesses++;
         }
         
 
@@ -1554,6 +1599,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt =hw & 7;
             write_mem(r[rn]+ r[rm], r[rt] & 0xFFFFu, 2); 
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xF800) == 0x7000) // STRB Rt, [Rn, #imm5]
@@ -1562,6 +1608,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             write_mem(r[rn] + imm5, r[rt] & 0xFFu, 1);
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xFE00) == 0x5400)  // STRB Rt, [Rn, Rm]
@@ -1570,6 +1617,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn] + r[rm], r[rt] & 0xFFu, 1);
+            step_mem_accesses++;
         }
 
         else if((hw &0xFE00) == 0xB400)  // PUSH <registers>
@@ -1584,6 +1632,8 @@ void step()
             {
                 addr = addr -4; // move down the stack 4 bytes
                 write_mem(addr, r[14], 4); // save lr to RAM
+
+                step_mem_accesses++;
             }
 
             for(int i =7; i >=0; i--)
@@ -1592,6 +1642,7 @@ void step()
                 {
                     addr = addr -4;
                     write_mem(addr, r[i], 4); 
+                    step_mem_accesses++;
                 }
             }
 
@@ -1612,6 +1663,8 @@ void step()
                     {
                         r[i] = read_mem(addr, 4);
                         addr +=4;
+
+                        step_mem_accesses++;
                     }
                 }
 
@@ -1621,6 +1674,9 @@ void step()
                     addr +=4;
                     if(!(val & 1)) fault ("INVSTATE");
                     next = val & ~1u;
+
+                    cycles += 2; // this is for the taken branch penalty
+                     step_mem_accesses++;
                 }
 
                 r[13] = addr;
@@ -1641,6 +1697,8 @@ void step()
                 {
                     write_mem(addr, r[i], 4);
                     addr = addr +4;
+
+                    step_mem_accesses++;
                 }
             }
 
@@ -1661,12 +1719,16 @@ void step()
                 {
                     r[i] = read_mem(addr,4);
                     addr = addr +4;
+
+                    step_mem_accesses++;
                 }
             }
 
             if(!(regs & (1 << rn)))
             {
                 r[rn] = addr;
+
+
             }
         }
 
@@ -1681,7 +1743,7 @@ void step()
     instret++;
     /* TODO: write a trace line here when --trace is given (section 6) */
 
-
+      cycles += 1 + step_mem_accesses;
 }
 // this function parses the arguments from the command line
 
