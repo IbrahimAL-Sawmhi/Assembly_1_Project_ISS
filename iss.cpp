@@ -1,5 +1,6 @@
 /* iss.cpp -- CSCE 2303 Cortex-M0 simulator skeleton (C++ port).
-   Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump */
+   Build: g++ -std=c++17 -O2 -Wall -o iss iss.cpp      Run: ./iss prog.dump 
+   Run Pyhton Tests: python3 public-tests/run_tests.py --iss "./iss" */
 
 #include <cstdio>
 #include <cstdlib>
@@ -426,6 +427,47 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         write_alu_result(13, value, next);
         return true;
     }
+    //cp3 added instructions 
+    //SXTH, SXTB, UXTH, UXTB
+    if((hw & 0xff00u) == 0xB200u){
+        const unsigned rd = hw & 7u; // masking with teh lowest 3 bits (2,0)
+        const unsigned rm = (hw >> 3) & 7u; // same idea but we shift the bit we need to the most right
+        const uint32_t value = r[rm];
+        const uint32_t byte = value & 0xffu; //keed the byte(lowest 8 bit)
+        const uint32_t halfword = value & 0xffffu; //same but 16 
+
+        //read the operation, exist in bits 6,7
+
+        int op = (hw>>6) & 3u; //mast the 2 bits of op
+        switch(op){
+            //sxth
+            case 0:
+            r[rd] = static_cast<uint32_t>(signed_field(halfword, 16));
+            break;
+            //sxtb
+            case 1:
+           r[rd] = static_cast<uint32_t>(signed_field(byte, 8));
+            break;
+             //uxth
+            case 2:
+            r[rd] = halfword;
+            break;
+            //uxtb
+            case 3:
+            r[rd] = byte;
+            break;
+        }
+        return true;
+    }
+    //REV implementation 
+    if((hw & 0xFFC0u) == 0xBA00u){
+        const unsigned rd = hw & 7u; // masking with teh lowest 3 bits (2,0)
+        const unsigned rm = (hw >> 3) & 7u; // same idea but we shift the bit we need to the most right
+        const uint32_t value = r[rm];
+         r[rd] = ((value & 0x000000FFu) << 24) | ((value & 0x0000FF00u) << 8)
+              | ((value & 0x00FF0000u) >> 8) | ((value & 0xFF000000u) >> 24);
+        return true; 
+    }
 
     // Conditional B. Condition E is undefined. Condition F is SVC.
     if ((hw & 0xF000u) == 0xD000u) {
@@ -444,6 +486,20 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
 }
 
 
+bool is_mapped_range(uint32_t addr, uint32_t count)     // helper function 
+{
+    uint64_t start = addr;
+    uint64_t end = start + count; 
+    if (end > 0x100000000ULL) return false;
+
+    for (uint64_t a = start; a < end; a++) {
+        if (!mem_ptr(static_cast<uint32_t>(a))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 
 //kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
 void svc(int n)
@@ -460,15 +516,6 @@ void svc(int n)
     case 0x14: {                                 /* GETCHAR*/
         int ch = std::getchar();
 
-        // if (ch == '\r') {
-
-        //     int next_ch = std::getchar();
-        //     if (next_ch == '\n') {
-        //         ch = '\n';
-        //     } else {
-        //         if (next_ch != EOF) std::ungetc(next_ch, stdin);
-        //     }
-        // }
         if (ch == EOF) {
             r[0] = -1;
         } else {
@@ -500,11 +547,123 @@ void svc(int n)
         break;
     }
 
+case 0x22: {                      /* READ */
+        uint32_t fd    = r[0];
+        uint32_t addr  = r[1];
+        uint32_t count = r[2];
+
+        if (fd != 0) {                // checking descriptors, only 0 (stdin)
+            r[0] = static_cast<uint32_t>(-9);
+            break;
+        }
+
+        uint8_t temp[256];
+        uint32_t total = 0;
+        bool error = false;
+
+        while (total < count) {
+            uint32_t remaining = count - total;
+            uint32_t to_read = (remaining > sizeof(temp)) ? sizeof(temp) : remaining;
+
+            size_t n = std::fread(temp, 1, to_read, stdin);
+            if (std::ferror(stdin)) {
+                std::clearerr(stdin);
+                r[0] = static_cast<uint32_t>(-9);
+                error = true;
+                break;
+            }
+
+            if (n == 0) {             // EOF reached with no new bytes
+                break;
+            }
+
+            // Check only the n bytes actually read against RAM bounds at addr + total
+            for (size_t i = 0; i < n; i++) {
+                uint64_t a = static_cast<uint64_t>(addr) + total + i;
+                if (a < RAM_BASE || a >= static_cast<uint64_t>(RAM_BASE) + RAM_SIZE) {
+                    fault("BUS");
+                }
+            }
+
+            // Write directly through mem_ptr so the trace log doesn't record it
+            uint8_t *dst = mem_ptr(addr + total);
+            for (size_t i = 0; i < n; i++) {
+                dst[i] = temp[i];
+            }
+
+            total += static_cast<uint32_t>(n);
+
+            if (n < to_read) {        // stdin ended before fulfilling the full chunk
+                break;
+            }
+        }
+
+        if (!error) {
+            r[0] = total;
+        }
+
+        break;
+}
+
+    case 0x23: {                         /* WRITE */ 
+        uint32_t fd    = r[0];
+        uint32_t addr  = r[1];
+        uint32_t count = r[2];
+
+
+        if (fd != 1 && fd != 2) {       // checking descriptors, only 1 (stdout) and 2 (stderr) valid
+            r[0] = static_cast<uint32_t>(-9);
+            break;
+        }
+
+        // if r[2] / count == 0, no memory touched
+        if (count == 0) {
+            r[0] = 0;
+            break;
+        }
+
+        // validatig the buffer before writing anything
+        if (!is_mapped_range(addr, count)) {
+            //r[0] = static_cast<uint32_t>(-9);
+            fault("BUS");
+            break;
+        }
+
+
+        const uint8_t *buffer = mem_ptr(addr);
+        FILE *stream = (fd == 1) ? stdout : stderr; // 1 for stdout 2 for stderr
+
+        // using fwrite to write in the stream
+
+        size_t written = std::fwrite(buffer, 1, count, stream);
+        if (written != count || std::ferror(stream)) {     // check if fwrite failed
+            std::clearerr(stream);              // clear the error flag
+            r[0] = static_cast<uint32_t>(-9);   
+            break;
+        }
+
+        r[0] = static_cast<uint32_t>(written);      // r[0] number of written bytes
+        break;
+    }
+
+    case 0x30: {                                    /* INSTRET */
+    uint64_t count = instret + 1;   // includes this SVC; step() increments once at end
+    r[0] = static_cast<uint32_t>(count);
+    r[1] = static_cast<uint32_t>(count >> 32);
+    break;
+        }
+    case 0x40: {                                        /* DUMP_REGS */
+        for (int i = 0; i < 13; i++) {
+            std::fprintf(stderr, "r%d=%08x ", i, r[i]);
+        }
+        std::fprintf(stderr, "sp=%08x lr=%08x pc=%08x NZCV=%d%d%d%d\n",
+                     r[13], r[14], r[15], N, Z, C, V);
+        break;
+        }
         default:   fault("UNDEFINED");
     }
 }
 
-//
 
 
 const char* reg_name(int r)
@@ -1215,7 +1374,6 @@ void step()
 {
 
 
-
     uint32_t pc = r[15];
     uint32_t hw = read_mem(pc, 2);
     uint32_t hw2 = 0;
@@ -1522,7 +1680,6 @@ void step()
 
 
 }
-
 // this function parses the arguments from the command line
 
 void parse_options(int argc, char** argv)           // member C, i put the parsing in a function for clarity

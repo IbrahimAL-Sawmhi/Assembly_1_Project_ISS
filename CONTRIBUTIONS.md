@@ -21,3 +21,8 @@ CP2:
 - I implemented SVC PUTHEX, GETCHAR and GETINT, and managed their edge cases.
 - Initialized the stack pointer to have its least two significant bits to be set to 0
 - 
+
+CP3: 
+- I added the code for four SVC's: READ, WRITE, INSTRET, DUMP_REGS.
+- I added 4 tests that test edge cases for the following SVC's: GETINT, GETCHAR, PUTINT, PUTHEX, EXIT, READ, WRITE.
+
