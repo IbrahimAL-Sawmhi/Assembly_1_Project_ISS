@@ -45,6 +45,9 @@ int num_mem_writes = 0;
 
 
 
+
+
+
 uint32_t text_start = 0;
 uint32_t text_end = 0;
 
