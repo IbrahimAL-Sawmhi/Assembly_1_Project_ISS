@@ -11,6 +11,13 @@
         .text
         .thumb_func
         .global _start
+
+@ Stdin: (empty)
+
+@ Expected stdout: -2147483648 0x80000000\n
+
+@ Expected exit code: 42
+
 _start:
         movs    r0, #1
         lsls    r0, r0, #31       @ r0 = 0x80000000 (INT32_MIN)

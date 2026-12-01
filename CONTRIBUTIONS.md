@@ -24,4 +24,5 @@ CP2:
 
 CP3: 
 - I added the code for four SVC's: READ, WRITE, INSTRET, DUMP_REGS.
-- I added 
+- I added 4 tests that test edge cases for the following SVC's: GETINT, GETCHAR, PUTINT, PUTHEX, EXIT, READ, WRITE.
+

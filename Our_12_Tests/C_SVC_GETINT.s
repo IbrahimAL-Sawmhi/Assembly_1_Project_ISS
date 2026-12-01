@@ -11,6 +11,13 @@
         .text
         .thumb_func
         .global _start
+
+@ Stdin: -x\n
+
+@ Expected stdout: 0-x\n
+
+@ Expected exit code: 0
+
 _start:
         svc     #0x15             @ GETINT on "-x\n" -> r0 = 0, '-' pushed back
         svc     #0x12             @ PUTINT(r0) -> prints "0"
