@@ -28,10 +28,12 @@ uint64_t instret;
 bool dis_asm = 0;
 const char* trace_file = NULL;
 std::FILE* trace_fp = nullptr;
+bool trace_active = 0;          // this is for the TRACE_ON / TRACE_OFF services. 
 uint64_t max_instr = MAX_INSTR;
 uint32_t seed = 2463534242;
 const char* cpu = "m0";
 const char* program = NULL;
+
 
 uint64_t cycles = 0;
 int step_mem_accesses = 0;
@@ -87,7 +89,7 @@ void write_mem(uint32_t addr, uint32_t v, int size)
 
     // tracing memory writes:
 
-    if (trace_fp && num_mem_writes < 16) {
+    if (trace_fp && trace_active && num_mem_writes < 16) {              // added trace_active check
         if (size == 1)      v = v & 0xFF;           // 1 byte? take lowest 8 bits
         else if (size == 2) v = v & 0xFFFF;         // 2 bytes? take lowest 16 bits
 
@@ -692,6 +694,44 @@ case 0x22: {                      /* READ */
                      r[13], r[14], r[15], N, Z, C, V);
         break;
         }
+
+    case 0x31: {                    /* CYCLES */
+        uint64_t count = cycles + 1;   // includes this SVC; step() increments once at end
+        r[0] = static_cast<uint32_t>(count);
+        r[1] = static_cast<uint32_t>(count >> 32);
+        break;
+
+    }
+
+    case 0x32: {                    /* RAND */
+
+        uint32_t x = seed;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+
+        seed = x;
+
+        r[0] = static_cast<uint32_t>(x);
+        break;
+
+    }
+
+    case 0x41: {                /* DUMP_MEM */
+        dump_mem(r[0], r[1]);
+        break;
+
+    }
+    case 0x42: {                    /* TRACE_ON */
+            if (!trace_fp)  break;
+            trace_active = 1;
+            break;
+    }
+    case 0x43: {                    /* TRACE_OFF */
+        if (!trace_fp) break;
+        trace_active = 0;
+        break;
+    }
         default:   fault("UNDEFINED");
     }
 }
@@ -1445,9 +1485,11 @@ void step()
     else if ((hw & 0xFF00) == 0xDF00) {           /* SVC #imm8 */
         int imm = hw & 0xFF;
         if (imm == 0x00) {                      // check if it is EXIT to be able to write the trace line before the program exits
-            r[15] = next;                           
-            write_trace(pc, hw, hw2, is_32bit, old_regs);
+            r[15] = next;
+            if (trace_fp && trace_active)                           
+                write_trace(pc, hw, hw2, is_32bit, old_regs);
             instret++;
+            cycles++;
             if (trace_fp) std::fclose(trace_fp);
             std::exit(r[0] & 0xFF);
     }
@@ -1739,7 +1781,9 @@ void step()
     }
 
     r[15] = next;
-    write_trace(pc, hw, hw2, is_32bit, old_regs);
+
+    if (trace_active && trace_fp)
+        write_trace(pc, hw, hw2, is_32bit, old_regs);
     instret++;
     /* TODO: write a trace line here when --trace is given (section 6) */
 
@@ -1792,6 +1836,7 @@ void parse_options(int argc, char** argv)           // member C, i put the parsi
     }
 
 }
+}
 // namespace
 
 int main(int argc, char **argv)
@@ -1811,6 +1856,7 @@ int main(int argc, char **argv)
             std::perror(trace_file);
             return 2;
         }
+        trace_active = true;
     }
 
     reset();
