@@ -8,7 +8,12 @@
 #include <cstring>
 #include <array>
 #include <string>
-
+#include <cinttypes>
+//newlly added 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 namespace {
 
 constexpr std::uint32_t ROM_BASE = 0x00000000u;
@@ -28,6 +33,7 @@ uint64_t instret;
 bool dis_asm = 0;
 const char* trace_file = NULL;
 std::FILE* trace_fp = nullptr;
+bool trace_enabled = false;
 uint64_t max_instr = MAX_INSTR;
 uint32_t seed = 2463534242;
 const char* cpu = "m0";
@@ -87,7 +93,7 @@ void write_mem(uint32_t addr, uint32_t v, int size)
 
     // tracing memory writes:
 
-    if (trace_fp && num_mem_writes < 16) {
+    if (trace_fp && trace_enabled&&num_mem_writes < 16) {
         if (size == 1)      v = v & 0xFF;           // 1 byte? take lowest 8 bits
         else if (size == 2) v = v & 0xFFFF;         // 2 bytes? take lowest 16 bits
 
@@ -577,14 +583,14 @@ void svc(int n)
             }
         }
         if (ch != EOF) std::ungetc(ch, stdin);
-
-        long long val = 0;
-        if (std::scanf("%lld", &val) == 1) {
+        std::int64_t val = 0;
+        if (std::scanf("%" SCNd64, &val) == 1) {
             r[0] = static_cast<uint32_t>(val);
         } else {
-            r[0] = 0;
-        }
+        r[0] = 0;
+            }
         break;
+
     }
 
 case 0x22: {                      /* READ */
@@ -698,6 +704,14 @@ case 0x22: {                      /* READ */
         r[1] = static_cast<uint32_t>(count >> 32);
         break;
     }
+    //random number generator, using xorshift32 algorithm
+    case 0x32: {                                    /* RAND (xorshift32) */
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        r[0] = seed;
+        break;
+    }
     case 0x40: {                                        /* DUMP_REGS */
         for (int i = 0; i < 13; i++) {
             std::fprintf(stderr, "r%d=%08x ", i, r[i]);
@@ -706,6 +720,18 @@ case 0x22: {                      /* READ */
                      r[13], r[14], r[15], N, Z, C, V);
         break;
         }
+        //newly added for handling build issue, no use for dump_mem
+     case 0x41: {  
+        dump_mem(r[0], r[1]);
+        break;
+    }
+    case 0x42:
+        trace_enabled = true;
+        break;
+    case 0x43:
+        trace_enabled = false;
+        break;
+
         default:   fault("UNDEFINED");
     }
 }
@@ -1369,7 +1395,7 @@ void disasm()
 
 void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const uint32_t old_r[16])
 {
-    if (!trace_fp) return;      // return if no trace file
+    if (!trace_fp || !trace_enabled) return;      // return if no trace file
 
     if (is_32bit)
         std::fprintf(trace_fp, "%08x %04x%04x", pc, hw, hw2);       // for the 32 bit instructions
@@ -1433,6 +1459,12 @@ void step()
     num_mem_writes = 0;     // resetting number of writes
     uint32_t old_regs[16];
     std::memcpy(old_regs, r, sizeof(r));
+
+    if ((hw & 0xFF00) == 0xDF00) {
+        int imm8 = hw & 0xFF;
+        if (imm8 == 0x42) trace_enabled = true;
+        else if (imm8 == 0x43) trace_enabled = false;
+    }
 
     if ((hw >> 11) >= 0x1D) {                     /* 32-bit instructions (e.g., BL) */
         is_32bit = true;
@@ -1809,6 +1841,12 @@ void parse_options(int argc, char** argv)           // member C, i put the parsi
 
 int main(int argc, char **argv)
 {
+//cycles and cycles_m0plus passing tests 
+   #ifdef _WIN32
+    _setmode(1, _O_BINARY);
+    _setmode(0, _O_BINARY);
+    #endif
+//---------------------------------
     parse_options(argc, argv);
 
     load_dump(program);
@@ -1819,11 +1857,12 @@ int main(int argc, char **argv)
              }         
 
     if (trace_file) {
-        trace_fp = std::fopen(trace_file, "w");
+        trace_fp = std::fopen(trace_file, "wb");
         if (!trace_fp) {
             std::perror(trace_file);
             return 2;
         }
+        trace_enabled = true;
     }
 
     reset();
