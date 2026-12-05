@@ -1,0 +1,12 @@
+my_strlen:
+ 10c:  0001   movs  r1, r0
+ 10e:  780a   ldrb  r2, [r1, #0]
+ 110:  3101   adds  r1, #1
+ 112:  2a00   cmp   r2, #0
+ 114:  d1fb   bne.n 10e <my_strlen+0x2>
+ 116:  1a08   subs  r0, r1, r0
+ 118:  3801   subs  r0, #1
+ 11a:  4770   bx    lr
+
+Instructions: 8 x 2 bytes
+Total .text = 16 bytes
