@@ -1717,7 +1717,7 @@ void step()
                     if(!(val & 1)) fault ("INVSTATE");
                     next = val & ~1u;
 
-                    cycles += 2; // this is for the taken branch penalty
+                    cycles += (std::strcmp(cpu, "m0plus") == 0) ? 1 : 2; // this is for the taken branch penalty, if m0plus then penalty is 1 because it is 2 stage pipline only
                      step_mem_accesses++;
                 }
 
