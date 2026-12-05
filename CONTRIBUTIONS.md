@@ -13,7 +13,7 @@ CP3:
 - implemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
 - Integrated memory operations with the team's code in step() and wrote edge-case assembly tests (A_LDMIA, A_LDRSB_LDRSH).
 
-  Final:
+Final:
 -Implemented dump_mem() (SVC #0x41) to format and print 16-byte hex memory rows to stderr.
 -Implemented cycle counting in step() (step_mem_accesses for data-memory transfers and CPU-specific branch penalties for m0 vs. m0plus).
 -Organized and verified my five custom edge-case tests (A_LDMIA, A_LDR_PC_Align, A_LDRSB_LDRSH, A_POP_INVSTATE, A_shift32) in tests/ with expected outputs and exit statuses.
