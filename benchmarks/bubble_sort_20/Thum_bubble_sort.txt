@@ -1,0 +1,88 @@
+@ main(void) is not used: this image enters at _start.
+@ CSCE 2303 benchmark: Bubble sort of 20 words (hand-written Thumb).
+        .syntax unified
+        .cpu    cortex-m0
+        .thumb
+
+        .section .vectors, "a"
+        .word   0x20040000        @ initial sp: top of RAM
+        .word   _start            @ reset vector
+
+        .text
+        .thumb_func
+        .global _start
+_start:
+	
+
+	svc #0x43
+	ldr	r0, =array	@ load array address
+	movs	r1, #20		@ Number of elements
+
+	svc #0x42
+	bl 	bubble_sort	
+	svc #0x43
+
+	@checking of array is sotrted ,verify first element == -50 and last element == 99
+	ldr	r0, =array
+	ldr	r1, [r0]	@ first element
+	movs	r2, #50
+	rsbs	r2,r2,#0	@ r2 = -50
+	cmp	r1,r2
+	bne	fail
+
+	ldr	r1, [r0, #76]	@ this is for the last element index 19 (19*4 = 76)
+	cmp	r1, #99
+	bne	fail
+	
+	pass:
+		movs	r0, #0
+		svc	0x00	@ exit 0 success
+	
+	fail:
+		movs	r0,#255
+		svc	0x00	@ exit 255 error
+	
+
+
+	@ r0 = array address, r1 = number of elements
+	bubble_sort:
+		push	{r4,r5,r6,lr}
+		subs 	r1,r1,#1	@ n-1
+		ble	done		@ checks the flags from the previous subs, 19 is greater than 0 to does not branch yet
+
+	outer_loop:
+		movs	r2, #0		@ j = 0
+		lsls	r3,r1,#2	@ inner loop limit
+		
+	
+	inner_loop:
+		adds	r4,r2,#4
+		ldr	r5, [r0,r2]	@ r5 gets a[j]
+		ldr	r6, [r0,r4]	@ r6 gets a[j+1]
+		cmp	r5,r6
+		ble	no_swap		@ if r5 <= r6 go to now swap
+		
+		str	r6, [r0,r2]
+		str	r5, [r0,r4]
+		
+	no_swap:
+       		 adds    r2, r2, #4	@ j++
+       		 cmp     r2, r3		
+       		 blt     inner_loop
+
+      		  subs    r1, r1, #1
+      		  bgt     outer_loop
+
+	done:
+       		 pop     {r4, r5, r6, pc}
+
+        .ltorg
+
+      	  .data
+      	  .align  2
+	array:
+        .word   42, -17, 99, 0, 15, -8, 73, 24, -50, 61
+        .word   3, 88, -29, 12, 55, -1, 37, -44, 19, 6
+		
+		
+	
