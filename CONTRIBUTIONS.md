@@ -17,6 +17,10 @@ CP3:
 
 - **CP1:** I converted my Count and Sum program from RARS to Thumb assembly and added the dump file.
 - **CP2:** I added the code for arithmetic, logic, shifts, comparisons, and branches, including `BL`, `BX`, and `BLX`. I also wrote helper functions to update the flags and check the branch conditions. I put my instruction code in `execute_member_b()` and called it from `step()`.
+- CP3: Added SXTH, SXTB, UXTH, UXTB and REV to the execution path.
+- Final: Worked on cycle counting, including data-memory charges and penalties for taken branches. Prepared the string-length and 64-bit-sum assembly comparisons and checked the Thumb function traces on the final simulator.
+- Tests: Wrote four corner-case programs for carry and zero on 0xFFFFFFFF + 1, signed overflow on ADDS and SUBS, register LSRS counts of 0, 31, 32, 33 and 255, and calling through a function pointer with BLX and returning with BX LR.
+All four uploaded test dumps expect empty stdout and exit status 0 on success. All four produced empty stdout and exited with status 0 on the final uploaded ISS. Reference-simulator results still need verification.
 
 ### Anas Babutain - Member C
 
