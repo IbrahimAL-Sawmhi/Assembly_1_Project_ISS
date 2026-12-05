@@ -34,7 +34,6 @@ uint64_t instret;
 bool dis_asm = 0;
 const char* trace_file = NULL;
 std::FILE* trace_fp = nullptr;
-bool trace_active = 0;          // this is for the TRACE_ON / TRACE_OFF services. 
 bool trace_enabled = false;
 uint64_t max_instr = MAX_INSTR;
 uint32_t seed = 2463534242;
