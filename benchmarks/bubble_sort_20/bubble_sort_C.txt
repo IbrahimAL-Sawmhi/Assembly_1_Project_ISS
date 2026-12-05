@@ -1,0 +1,70 @@
+/* ===== CSCE 2303 bare-metal runtime: leave this block unchanged =====
+- No headers, standard library, libgcc, heap, or operating system.
+- ARM AAPCS passes arguments/results in r0-r3, matching the course SVC ABI.
+- Naked wrappers contain only basic assembly; the SVC preserves other registers.
+ */
+#define ISS_CALL __attribute__((naked, noinline, unused)) static
+ISS_CALL void iss_putchar(int byte)                     { __asm volatile("svc #0x10\n bx lr"); }
+ISS_CALL void iss_puts(const char *text)                 { __asm volatile("svc #0x11\n bx lr"); }
+ISS_CALL void iss_putint(int value)                     { __asm volatile("svc #0x12\n bx lr"); }
+ISS_CALL void iss_puthex(unsigned value)                { __asm volatile("svc #0x13\n bx lr"); }
+ISS_CALL int iss_getchar(void)                          { __asm volatile("svc #0x14\n bx lr"); }
+ISS_CALL int iss_getint(void)                           { __asm volatile("svc #0x15\n bx lr"); }
+ISS_CALL int iss_read(int fd, void *buf, unsigned n)     { __asm volatile("svc #0x22\n bx lr"); }
+ISS_CALL int iss_write(int fd, const void *buf, unsigned n) { __asm volatile("svc #0x23\n bx lr"); }
+__attribute__((naked, noreturn)) static void iss_exit(int status) {
+    __asm volatile("svc #0x00\n1: b 1b");
+}
+#undef ISS_CALL
+extern unsigned char __bss_start__[], __bss_end__[];
+int main(void);
+__attribute__((noreturn)) void _start(void) {
+    /* The dump loader places .data at its RAM address; clear .bss here. */
+    for (unsigned char *p = __bss_start__; p < __bss_end__; ++p) *p = 0;
+    iss_exit(main());
+}
+__attribute__((section(".vectors"), used))
+static void *const vectors[2] = { (void *)0x20040000, (void *)_start };
+/* ===== end of runtime block: write your program below ===== */
+
+void bubble_sort(int *a, int n) {
+    for (int i = 0; i < n - 1; i++) {
+        for (int j = 0; j < n - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                int tmp = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = tmp;
+            }
+        }
+    }
+}
+
+int array[20] = {
+    42, -17, 99, 0, 15, -8, 73, 24, -50, 61,
+    3, 88, -29, 12, 55, -1, 37, -44, 19, 6
+};
+
+int main(void) {
+    unsigned c0, c1;
+
+    // Start trace and read starting cycle counter (SVC #0x31)
+    __asm volatile("svc #0x42\n svc #0x31\n mov %0, r0" : "=r"(c0) :: "r0", "r1");
+
+    bubble_sort(array, 20);
+
+    // Read ending cycle counter and stop trace
+    __asm volatile("svc #0x31\n mov %0, r0\n svc #0x43" : "=r"(c1) :: "r0", "r1");
+
+    // Print sorted array to verify the result
+    for (int i = 0; i < 20; i++) {
+        iss_putint(array[i]);
+        iss_putchar(' ');
+    }
+    iss_putchar('\n');
+
+    // Print elapsed cycles (subtract 2 cycles for mov + second svc #0x31 overhead)
+    iss_putint((int)(c1 - c0 - 2));
+    iss_putchar('\n');
+
+    return 0;
+}

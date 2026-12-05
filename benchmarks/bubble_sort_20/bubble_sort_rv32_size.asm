@@ -32,23 +32,3 @@ no_swap:
 done:
     ret
 
-
-.data
-array:
-    .word 42, -17, 99, 0, 15, -8, 73, 24, -50, 61
-    .word 3, 88, -29, 12, 55, -1, 37, -44, 19, 6
-
-.text
-.globl main
-
-main:
-    la a0, array
-    li a1, 20
-
-    jal ra, bubble_sort
-
-    # Stop here after the function returns
-    nop
-
-    li a7, 10
-    ecall
