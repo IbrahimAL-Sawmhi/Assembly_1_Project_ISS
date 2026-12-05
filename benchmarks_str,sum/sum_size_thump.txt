@@ -1,0 +1,26 @@
+        .syntax unified
+        .cpu cortex-m0
+        .thumb
+        .text
+        .global sum64
+        .thumb_func
+
+sum64:
+        push    {r4, r5}
+        movs    r2, #0
+        movs    r3, #0
+        cmp     r1, #0
+        beq     sum_done
+
+sum_loop:
+        ldmia   r0!, {r4, r5}
+        adds    r2, r2, r4
+        adcs    r3, r3, r5
+        subs    r1, r1, #1
+        bne     sum_loop
+
+sum_done:
+        mov     r0, r2
+        mov     r1, r3
+        pop     {r4, r5}
+        bx      lr
