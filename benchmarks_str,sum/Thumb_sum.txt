@@ -1,0 +1,59 @@
+@ main(void) is not used: this image enters at _start.
+@ CSCE 2303 assembly template. Keep the vector table; write your program after _start.
+        .syntax unified
+        .cpu    cortex-m0
+        .thumb
+
+        .section .vectors, "a"
+        .word   0x20040000        @ initial sp: top of RAM
+        .word   _start            @ reset vector
+
+        .text
+        .thumb_func
+        .global _start
+_start:
+     ldr     r0, =numbers
+        movs    r1, #16
+        bl      sum64
+
+        mov     r4, r0          @ Save the low word while printing the high word.
+        mov     r0, r1
+        svc     #0x13           @ PUTHEX
+        movs    r0, #32
+        svc     #0x10           @ Print a space.
+        mov     r0, r4
+        svc     #0x13           @ PUTHEX
+
+        movs    r0, #0
+        svc     #0x00           @ Exit with status 0.
+
+        .thumb_func
+sum64:
+        push    {r4, r5}
+        movs    r2, #0          @ Low word of the sum.
+        movs    r3, #0          @ High word of the sum.
+        cmp     r1, #0
+        beq     sum_done
+
+sum_loop:
+        ldmia   r0!, {r4, r5}   @ Read both words and advance to the next number.
+        adds    r2, r2, r4      @ Add the low words and set carry.
+        adcs    r3, r3, r5      @ Add the high words plus carry.
+        subs    r1, r1, #1
+        bne     sum_loop
+
+sum_done:
+        mov     r0, r2
+        mov     r1, r3
+        pop     {r4, r5}
+        bx      lr
+
+        .ltorg
+        .section .rodata
+        .balign 4
+numbers:
+        @ Each pair is one 64-bit number, low word first.
+        .word   1, 0,  2, 0,  3, 0,  4, 0
+        .word   5, 0,  6, 0,  7, 0,  8, 0
+        .word   9, 0, 10, 0, 11, 0, 12, 0
+        .word  13, 0, 14, 0, 15, 0, 0xFFFFFFFF, 0
