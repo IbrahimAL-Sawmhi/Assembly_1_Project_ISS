@@ -52,3 +52,6 @@ Final:
 
 - Added test files for the FAULTS: UNDEFINED, UNALIGNED, BUS and INVSTATE, with their expected out, errors, and exit status.
 
+
+- I added 4 tests that test edge cases for the following SVC's: GETINT, GETCHAR, PUTINT, PUTHEX, EXIT, READ, WRITE.
+
