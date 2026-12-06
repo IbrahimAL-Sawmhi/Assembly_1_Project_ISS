@@ -8,7 +8,13 @@
 #include <cstring>
 #include <array>
 #include <string>
+#include <cinttypes>
+//newlly added 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
 
+#endif
 namespace {
 
 constexpr std::uint32_t ROM_BASE = 0x00000000u;
@@ -28,11 +34,15 @@ uint64_t instret;
 bool dis_asm = 0;
 const char* trace_file = NULL;
 std::FILE* trace_fp = nullptr;
+bool trace_enabled = false;
 uint64_t max_instr = MAX_INSTR;
 uint32_t seed = 2463534242;
 const char* cpu = "m0";
 const char* program = NULL;
 
+
+uint64_t cycles = 0;
+int step_mem_accesses = 0;
 
 struct MemWrite {           // to trace memory writes effecitvely
     uint32_t addr;  
@@ -42,6 +52,9 @@ struct MemWrite {           // to trace memory writes effecitvely
 
 MemWrite mem_writes[16];   
 int num_mem_writes = 0;
+
+
+
 
 
 
@@ -82,7 +95,7 @@ void write_mem(uint32_t addr, uint32_t v, int size)
 
     // tracing memory writes:
 
-    if (trace_fp && num_mem_writes < 16) {
+    if (trace_fp && trace_enabled&&num_mem_writes < 16) {
         if (size == 1)      v = v & 0xFF;           // 1 byte? take lowest 8 bits
         else if (size == 2) v = v & 0xFFFF;         // 2 bytes? take lowest 16 bits
 
@@ -285,7 +298,7 @@ some edits inside the step function
 
 // Return false so step() can pass other instructions to the team handlers.
 bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
-                      uint32_t &next)
+                      uint32_t &next, bool &branch_taken)
 {
     // BL: two halfwords. Reconstruct the signed 25-bit byte offset.
     if ((hw & 0xF800u) == 0xF000u && (hw2 & 0xD000u) == 0xD000u) {
@@ -299,6 +312,7 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
                                 ((hw2 & 0x7FFu) << 1);
         r[14] = (pc + 4u) | 1u;
         next = pc + 4u + signed_field(offset, 25);
+        branch_taken = true;
         return true;
     }
 
@@ -392,12 +406,14 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         switch (op) {
         case 0: //ADD                                           
             write_alu_result(rd, read_operand(rd) + source, next);
+            branch_taken = (rd == 15);
             break;
         case 1: //CMP                                              
             add_with_carry(read_operand(rd), ~source, 1);
             break;
         case 2:// MOV                                              
             write_alu_result(rd, source, next);
+            branch_taken = (rd == 15);
             break;
         case 3:// BX or BLX                                             
             if (hw & 7u) fault("UNDEFINED");
@@ -406,6 +422,7 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
             if (hw & 0x0080u) r[14] = (pc + 2u) | 1u;                     
 
             next = source & ~1u;
+            branch_taken = true;
             break;
         }
         return true;
@@ -474,17 +491,20 @@ bool execute_member_b(uint32_t hw, uint32_t hw2, uint32_t pc,
         const unsigned cond = (hw >> 8) & 15u;
         if (cond == 0xEu) fault("UNDEFINED");
         if (cond == 0xFu) return false;
-        if (condition_passed(cond)) next = pc + 4u + signed_field(hw & 0xFFu, 8) * 2;
+        if (condition_passed(cond)) {
+            next = pc + 4u + signed_field(hw & 0xFFu, 8) * 2;
+            branch_taken = true;
+        }
         return true;
     }
     //unconditional B uses a signed 11-bit halfword
     if ((hw & 0xF800u) == 0xE000u) {
         next = pc + 4u + signed_field(hw & 0x7FFu, 11) * 2;
+        branch_taken = true;
         return true;
     }
     return false;
 }
-
 
 bool is_mapped_range(uint32_t addr, uint32_t count)     // helper function 
 {
@@ -501,6 +521,24 @@ bool is_mapped_range(uint32_t addr, uint32_t count)     // helper function
 }
 
 
+// Member-A, for extension 2.
+void dump_mem(uint32_t addr, uint32_t len)
+{
+    for(uint32_t i = 0; i <len; i++)
+    {
+        //every 16 bytes we sill start a new row with 8 digit hex address
+        if(i % 16 == 0)
+        {
+            if (i > 0) std::fprintf(stderr, "\n");
+            std::fprintf(stderr, "%08x:", addr + i);
+        }
+        // reading 1 byte and print it as 2 hex digit
+        std::fprintf(stderr, " %02x", read_mem(addr + i, 1));
+    }
+
+    if(len > 0) std::fprintf(stderr, "\n");
+}
+
 //kind of modularity: i combined everything related to member B work(arithemtic and branches if this check point) into a function that is only called by the step()
 void svc(int n)
 {
@@ -516,6 +554,8 @@ void svc(int n)
     case 0x14: {                                 /* GETCHAR*/
         int ch = std::getchar();
 
+       
+
         if (ch == EOF) {
             r[0] = -1;
         } else {
@@ -523,27 +563,26 @@ void svc(int n)
         }
         break;
     }
-    case 0x15: {                                 /* GETINT */
+   case 0x15: { /* GETINT */
         int ch;
         while ((ch = std::getchar()) == ' ' || ch == '\t' || ch == '\n' || ch == '\r');
-
+        bool neg = false;
         if (ch == '+' || ch == '-') {
-            int next = std::getchar();
-            if (next != EOF) std::ungetc(next, stdin);
-            if (next < '0' || next > '9') {
-                std::ungetc(ch, stdin);
-                r[0] = 0;
-                break;
-            }
+            neg = (ch == '-');
+            ch = std::getchar();
+        }
+        if (ch < '0' || ch > '9') {
+            if (ch != EOF) std::ungetc(ch, stdin);
+            r[0] = 0;
+            break;
+        }
+        uint32_t val = 0;
+        while (ch >= '0' && ch <= '9') {
+            val = val * 10u + static_cast<uint32_t>(ch - '0');
+            ch = std::getchar();
         }
         if (ch != EOF) std::ungetc(ch, stdin);
-
-        long long val = 0;
-        if (std::scanf("%lld", &val) == 1) {
-            r[0] = static_cast<uint32_t>(val);
-        } else {
-            r[0] = 0;
-        }
+        r[0] = neg ? static_cast<uint32_t>(-static_cast<int32_t>(val)) : val;
         break;
     }
 
@@ -652,6 +691,20 @@ case 0x22: {                      /* READ */
     r[1] = static_cast<uint32_t>(count >> 32);
     break;
         }
+    case 0x31: {                                    /* CYCLES */
+        const uint64_t count = cycles + 1; // Include this SVC before step() retires it.
+        r[0] = static_cast<uint32_t>(count);
+        r[1] = static_cast<uint32_t>(count >> 32);
+        break;
+    }
+    //random number generator, using xorshift32 algorithm
+    case 0x32: {                                    /* RAND (xorshift32) */
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        r[0] = seed;
+        break;
+    }
     case 0x40: {                                        /* DUMP_REGS */
         for (int i = 0; i < 13; i++) {
             std::fprintf(stderr, "r%d=%08x ", i, r[i]);
@@ -660,6 +713,22 @@ case 0x22: {                      /* READ */
                      r[13], r[14], r[15], N, Z, C, V);
         break;
         }
+
+   
+
+   
+        //newly added for handling build issue, no use for dump_mem
+     case 0x41: {  
+        dump_mem(r[0], r[1]);
+        break;
+    }
+    case 0x42:
+        trace_enabled = true;
+        break;
+    case 0x43:
+        trace_enabled = false;
+        break;
+
         default:   fault("UNDEFINED");
     }
 }
@@ -1306,7 +1375,7 @@ void disasm()
 
             pc +=2;
 
-        }
+        
 
 
 
@@ -1316,12 +1385,14 @@ void disasm()
 }
 
 
+
+
 /* Execute one instruction. r[15] holds the address of the current
    instruction; an instruction that reads pc must see r[15] + 4. */
 
 void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const uint32_t old_r[16])
 {
-    if (!trace_fp) return;      // return if no trace file
+    if (!trace_fp || !trace_enabled) return;      // return if no trace file
 
     if (is_32bit)
         std::fprintf(trace_fp, "%08x %04x%04x", pc, hw, hw2);       // for the 32 bit instructions
@@ -1373,11 +1444,12 @@ void write_trace(uint32_t pc, uint32_t hw, uint32_t hw2, bool is_32bit, const ui
 void step()
 {
 
-
+    step_mem_accesses = 0; // resetting memory accesses
     uint32_t pc = r[15];
     uint32_t hw = read_mem(pc, 2);
     uint32_t hw2 = 0;
     bool is_32bit = false;
+    bool branch_taken = false;
     uint32_t next = pc + 2;
 
 
@@ -1385,15 +1457,17 @@ void step()
     uint32_t old_regs[16];
     std::memcpy(old_regs, r, sizeof(r));
 
+   
+
     if ((hw >> 11) >= 0x1D) {                     /* 32-bit instructions (e.g., BL) */
         is_32bit = true;
         hw2 = read_mem(pc + 2, 2);
         next = pc + 4;
-        if (!execute_member_b(hw, hw2, pc, next)) {
+        if (!execute_member_b(hw, hw2, pc, next, branch_taken)) {
             fault("UNDEFINED");
         }
     }
-    else if (execute_member_b(hw, hw2, pc, next)) {}
+    else if (execute_member_b(hw, hw2, pc, next, branch_taken)) {}
 
 
     else if ((hw & 0xF800) == 0x2000) {           /* MOVS Rd, #imm8 */
@@ -1402,18 +1476,14 @@ void step()
         set_nz(r[rd]);
     }
 
-    else if ((hw & 0xF800) == 0xE000) {           /* B label (unconditional) */
-        int32_t off = hw & 0x7FF;
-        if (off & 0x400) off -= 0x800;            /* sign-extend 11 bits */
-        next = pc + 4 + off * 2;
-    }
-
     else if ((hw & 0xFF00) == 0xDF00) {           /* SVC #imm8 */
         int imm = hw & 0xFF;
         if (imm == 0x00) {                      // check if it is EXIT to be able to write the trace line before the program exits
-            r[15] = next;                           
-            write_trace(pc, hw, hw2, is_32bit, old_regs);
+            r[15] = next;
+            if (trace_fp && trace_enabled)                           
+                write_trace(pc, hw, hw2, is_32bit, old_regs);
             instret++;
+            cycles++;
             if (trace_fp) std::fclose(trace_fp);
             std::exit(r[0] & 0xFF);
     }
@@ -1427,6 +1497,7 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + imm5, 4);
+            step_mem_accesses++;
         }
 
 
@@ -1437,6 +1508,7 @@ void step()
             int rn = (hw >>3) & 0x7;
             int rt = hw & 0x7;;
             r[rt] = read_mem(r[rn] +r[rm], 4);
+            step_mem_accesses++;
         }
 
 
@@ -1446,6 +1518,7 @@ void step()
             int rt = (hw >> 8) & 0x7;
             uint32_t imm8 = (hw & 0xFF) << 2; // to match the r[13] which is also uint32
             r[rt] = read_mem(r[13] +imm8, 4);
+            step_mem_accesses++;
         }
 
 
@@ -1456,6 +1529,7 @@ void step()
             uint32_t imm8 = (hw & 0xFF) << 2;
             uint32_t base = ((pc+4) /4) *4;  //this is to align the address
             r[rt] = read_mem(base+imm8, 4); // it does not read an instruction
+            step_mem_accesses++;
            
         }
         
@@ -1465,6 +1539,7 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + r[rm], 1);
+            step_mem_accesses++;
         }
 
         
@@ -1474,6 +1549,7 @@ void step()
             int rn = (hw  >> 3) & 7;
             int rt = hw & 7;
             r[rt] = read_mem(r[rn] + imm5,1);
+            step_mem_accesses++;
         }
 
         
@@ -1483,6 +1559,7 @@ void step()
             int rn = (hw >> 3) & 0x7;
             int rt = hw & 0x7;
             r[rt] = read_mem(r[rn] + r[rm], 2);
+            step_mem_accesses++;
         }
 
 
@@ -1493,6 +1570,7 @@ void step()
             int rn   = (hw >> 3) & 0x7;
             int rt   = hw & 0x7;
             r[rt] = read_mem(r[rn] +imm5,2);
+            step_mem_accesses++;
           
         }
 
@@ -1502,6 +1580,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             r[rt] = (int8_t) read_mem(r[rn] + r[rm], 1); // becaseu we want an 1 signed byte, and read_mem return uint32
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xFE00) == 0x5E00)
@@ -1510,6 +1589,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             r[rt] = (int16_t) read_mem(r[rn] + r[rm], 2);
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xF800) == 0x6000) // STR Rt, [Rn, #imm5]
@@ -1518,6 +1598,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn]+imm5, r[rt],4);
+            step_mem_accesses++;
         }
 
         else if((hw & 0xF800) == 0x9000) //STR Rt, [SP, #imm8]
@@ -1525,6 +1606,7 @@ void step()
             int rt = (hw >> 8) &7;
             uint32_t imm8 = (hw & 0xFF) << 2;
             write_mem(r[13] + imm8, r[rt], 4);
+            step_mem_accesses++;
         }
 
 
@@ -1534,6 +1616,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn] + r[rm], r[rt], 4);
+            step_mem_accesses++;
         }
 
         else if((hw & 0xF800) == 0x8000) // STRH Rt, [Rn, #imm5]
@@ -1542,6 +1625,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             write_mem(r[rn] + imm5, r[rt] & 0xFFFFu, 2);
+            step_mem_accesses++;
         }
         
 
@@ -1551,6 +1635,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt =hw & 7;
             write_mem(r[rn]+ r[rm], r[rt] & 0xFFFFu, 2); 
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xF800) == 0x7000) // STRB Rt, [Rn, #imm5]
@@ -1559,6 +1644,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw & 7;
             write_mem(r[rn] + imm5, r[rt] & 0xFFu, 1);
+            step_mem_accesses++;
         }
 
         else if ((hw & 0xFE00) == 0x5400)  // STRB Rt, [Rn, Rm]
@@ -1567,6 +1653,7 @@ void step()
             int rn = (hw >> 3) & 7;
             int rt = hw &7;
             write_mem(r[rn] + r[rm], r[rt] & 0xFFu, 1);
+            step_mem_accesses++;
         }
 
         else if((hw &0xFE00) == 0xB400)  // PUSH <registers>
@@ -1581,6 +1668,8 @@ void step()
             {
                 addr = addr -4; // move down the stack 4 bytes
                 write_mem(addr, r[14], 4); // save lr to RAM
+
+                step_mem_accesses++;
             }
 
             for(int i =7; i >=0; i--)
@@ -1589,6 +1678,7 @@ void step()
                 {
                     addr = addr -4;
                     write_mem(addr, r[i], 4); 
+                    step_mem_accesses++;
                 }
             }
 
@@ -1609,6 +1699,8 @@ void step()
                     {
                         r[i] = read_mem(addr, 4);
                         addr +=4;
+
+                        step_mem_accesses++;
                     }
                 }
 
@@ -1618,6 +1710,10 @@ void step()
                     addr +=4;
                     if(!(val & 1)) fault ("INVSTATE");
                     next = val & ~1u;
+
+                    // this is for the taken branch penalty, if m0plus then penalty is 1 because it is 2 stage pipline only
+                    branch_taken = true;
+                    step_mem_accesses++;
                 }
 
                 r[13] = addr;
@@ -1638,6 +1734,8 @@ void step()
                 {
                     write_mem(addr, r[i], 4);
                     addr = addr +4;
+
+                    step_mem_accesses++;
                 }
             }
 
@@ -1658,12 +1756,16 @@ void step()
                 {
                     r[i] = read_mem(addr,4);
                     addr = addr +4;
+
+                    step_mem_accesses++;
                 }
             }
 
             if(!(regs & (1 << rn)))
             {
                 r[rn] = addr;
+
+
             }
         }
 
@@ -1674,11 +1776,16 @@ void step()
     }
 
     r[15] = next;
-    write_trace(pc, hw, hw2, is_32bit, old_regs);
+
+    if (trace_enabled && trace_fp)
+        write_trace(pc, hw, hw2, is_32bit, old_regs);
     instret++;
-    /* TODO: write a trace line here when --trace is given (section 6) */
-
-
+    // Charge only retired instructions. Fetches are outside step_mem_accesses.
+    cycles += 1 + step_mem_accesses;
+    if (branch_taken) {
+        cycles += std::strcmp(cpu, "m0plus") == 0 ? 1 : 2;
+        if (is_32bit) ++cycles; // BL is the only supported 32-bit branch.
+    }
 }
 // this function parses the arguments from the command line
 
@@ -1727,10 +1834,13 @@ void parse_options(int argc, char** argv)           // member C, i put the parsi
     }
 
 }
-// namespace
+}
+ // namespace
 
 int main(int argc, char **argv)
 {
+  
+
     parse_options(argc, argv);
 
     load_dump(program);
@@ -1741,11 +1851,13 @@ int main(int argc, char **argv)
              }         
 
     if (trace_file) {
-        trace_fp = std::fopen(trace_file, "w");
+        trace_fp = std::fopen(trace_file, "wb");
         if (!trace_fp) {
             std::perror(trace_file);
             return 2;
         }
+         
+        trace_enabled = true;
     }
 
     reset();
@@ -1760,4 +1872,3 @@ int main(int argc, char **argv)
     
 
 }
-

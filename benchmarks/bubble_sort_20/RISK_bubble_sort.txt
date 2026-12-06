@@ -1,0 +1,66 @@
+# CSCE 2303 benchmark: Bubble sort of 20 words (hand-written RV32I for RARS).
+.data
+        .align  2
+array:
+        .word   42, -17, 99, 0, 15, -8, 73, 24, -50, 61
+        .word   3, 88, -29, 12, 55, -1, 37, -44, 19, 6
+
+.text
+.globl main
+main:
+        la      a0, array           # a0 = address of array
+        li      a1, 20              # a1 = 20 elements
+        jal     ra, bubble_sort     # call bubble_sort(array, 20)
+
+        # Verify first element == -50 and last element == 99
+        la      t0, array
+        lw      t1, 0(t0)           # t1 = array[0]
+        li      t2, -50
+        bne     t1, t2, fail
+
+        lw      t1, 76(t0)          # t1 = array[19] (19 * 4 = 76)
+        li      t2, 99
+        bne     t1, t2, fail
+
+pass:
+        li      a0, 0               # exit status 0 (success)
+        li      a7, 93              # RARS exit2 ecall
+        ecall
+
+fail:
+        li      a0, 255             # exit status 255 (error)
+        li      a7, 93
+        ecall
+
+
+
+#   a0 = int *a (base pointer)
+#   a1 = int n  (number of elements)
+
+.globl bubble_sort
+bubble_sort:
+        addi    a1, a1, -1          # passes left = n - 1
+        blez    a1, done            # if n <= 1, nothing to sort
+
+outer_loop:
+        mv      t0, a0              # t0 = walking pointer &a[j] (starts at &a[0])
+        slli    t1, a1, 2           # t1 = passes_left * 4 bytes
+        add     t1, a0, t1          # t1 = end pointer &a[n - 1 - i]
+
+inner_loop:
+        lw      t2, 0(t0)           # t2 = a[j]
+        lw      t3, 4(t0)           # t3 = a[j + 1]
+        ble     t2, t3, no_swap     # if a[j] <= a[j + 1], already in order
+
+        sw      t3, 0(t0)           # swap: a[j]     = old a[j + 1]
+        sw      t2, 4(t0)           # swap: a[j + 1] = old a[j]
+
+no_swap:
+        addi    t0, t0, 4           # advance walking pointer to next word
+        blt     t0, t1, inner_loop  # repeat while t0 < end pointer
+
+        addi    a1, a1, -1          # one fewer pass remaining
+        bgtz    a1, outer_loop      # repeat while passes_left > 0
+
+done:
+        ret

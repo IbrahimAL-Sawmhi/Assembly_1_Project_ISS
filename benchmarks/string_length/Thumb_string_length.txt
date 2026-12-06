@@ -1,0 +1,37 @@
+@ main(void) is not used: this image enters at _start.
+@ CSCE 2303 assembly template. Keep the vector table; write your program after _start.
+        .syntax unified
+        .cpu    cortex-m0
+        .thumb
+
+        .section .vectors, "a"
+        .word   0x20040000        @ initial sp: top of RAM
+        .word   _start            @ reset vector
+
+        .text
+        .thumb_func
+        .global _start
+_start:
+    ldr  r0, =test_string   @ Pass the string's address in r0.
+    bl   my_strlen         @ Call the function and set LR.
+
+    svc  #0x12             @ PUTINT: print the length returned in r0.
+    movs r0, #0
+    svc  #0x00             @ EXIT with status 0.
+
+.thumb_func
+my_strlen:
+    movs r1, r0            @ r1 walks through the string. r0 keeps its start.
+1:  ldrb r2, [r1]
+    adds r1, r1, #1
+    cmp  r2, #0
+    bne  1b
+    subs r0, r1, r0        @ Bytes visited, including the NUL.
+    subs r0, r0, #1        @ Exclude the NUL.
+    bx   lr                @ Return to the PUTINT instruction.
+
+    .ltorg
+
+    .section .rodata
+test_string:
+    .asciz "Hello"

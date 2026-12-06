@@ -1,10 +1,25 @@
-## Member A - Ibrahim Nasser (Branch: CPA)
--**Tumb Assembly Program: ** Wrote the 'gcd' program in ARM COrtex-M0 Thumb assembly and created its '.dump' file ('gcd.dump').
--**Disassembler (`disasm()`):** Implemented the instruction decoder and disassembler to decode and print all 43 Thumb instructions (including 32-bit `BL`) from the `.text` section.
-- **Instruction Execution (`step()`):** Implemented the execution logic for all memory and stack instructions:
-  - Loads and stores (`LDR`, `LDRB`, `LDRH`, `LDRSB`, `LDRSH`, `STR`, `STRB`, `STRH`)
-  - Multiple-register and stack operations (`PUSH`, `POP`, `STMIA`, `LDMIA`).
-  - 
+## Ibrahim Nasser - Member A
+Member A — Ibrahim Nasser
+
+CP1:
+- I wrote my assigned Thumb Assembly program and generated its section dump.
+- I tracked .text section boundaries (text_start, text_end) in load_dump() and implemented the full 43-instruction Thumb decoder and --disasm disassembler matching objdump.
+
+CP2:
+- Implemented single-register loads (LDR, LDRB, LDRH, LDRSB, LDRSH) and stores (STR, STRB, STRH) in step().
+- Implemented stack PUSH and POP execution, including the INVSTATE check when popping pc.
+
+CP3:
+- Implemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
+- Integrated memory operations with the team's code in step() and wrote edge-case assembly tests (A_LDMIA, A_LDRSB_LDRSH).
+
+Final:
+- Implemented dump_mem() (SVC #0x41) to format and print 16-byte hex memory rows to stderr.
+- Implemented cycle counting in step() (step_mem_accesses for data-memory transfers and CPU-specific branch penalties for m0 vs. m0plus).
+- Organized and verified my five custom edge-case tests (A_LDMIA, A_LDR_PC_Align, A_LDRSB_LDRSH, A_POP_INVSTATE, A_shift32) in tests/ with expected outputs and exit statuses.
+- Extracted and compared Bubble Sort benchmark metrics (.text code size, instruction count, cycles, and CPI) across C and handwritten implementations on Thumb (M0/M0+) and RV32I.
+- Completed Reflection questions Q4–Q7 and documented two handout/specification discrepancy reports (for the bonus).
+
 ### Youstina Saleh — Member B
 
 - **CP1:** I converted my Count and Sum program from RARS to Thumb assembly and added the dump file.
@@ -24,5 +39,19 @@ CP2:
 
 CP3: 
 - I added the code for four SVC's: READ, WRITE, INSTRET, DUMP_REGS.
+- I did some clean up for unnecessary parts of the code
+
+Final:
+- Added the rest of the Extended SVC's: TRACE_ON, TRACE_OFF, RAND, DUMP_MEM, DUMP_REGS, CYCLES.
+
+- Added the Member_C reflection
+
+- Merged team members work
+
+- Added measurements for a fibonacci function in four versions of assembly: Thumb compiled in C, Hand Written Thumb, RV32I compiled in C, and Hand Written RV32I.
+
+- Added test files for the FAULTS: UNDEFINED, UNALIGNED, BUS and INVSTATE, with their expected out, errors, and exit status.
+
+
 - I added 4 tests that test edge cases for the following SVC's: GETINT, GETCHAR, PUTINT, PUTHEX, EXIT, READ, WRITE.
 

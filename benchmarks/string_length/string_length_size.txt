@@ -1,0 +1,17 @@
+ .syntax unified
+        .cpu cortex-m0
+        .thumb
+        .text
+        .global my_strlen
+        .thumb_func
+
+my_strlen:
+        movs    r1, r0
+loop:
+        ldrb    r2, [r1]
+        adds    r1, r1, #1
+        cmp     r2, #0
+        bne     loop
+        subs    r0, r1, r0
+        subs    r0, r0, #1
+        bx      lr
