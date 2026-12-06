@@ -1,5 +1,5 @@
 ## Ibrahim Nasser - Member A
-Member A — Ibrahim Nasser
+
 
 CP1:
 - I wrote my assigned Thumb Assembly program and generated its section dump.
@@ -10,8 +10,15 @@ CP2:
 - Implemented stack PUSH and POP execution, including the INVSTATE check when popping pc.
 
 CP3:
-- mplemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
+- implemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
 - Integrated memory operations with the team's code in step() and wrote edge-case assembly tests (A_LDMIA, A_LDRSB_LDRSH).
+
+Final:
+- Implemented dump_mem() (SVC #0x41) to format and print 16-byte hex memory rows to stderr.
+- Implemented cycle counting in step() (step_mem_accesses for data-memory transfers and CPU-specific branch penalties for m0 vs. m0plus).
+- Organized and verified my five custom edge-case tests (A_LDMIA, A_LDR_PC_Align, A_LDRSB_LDRSH, A_POP_INVSTATE, A_shift32) in tests/ with expected outputs and exit statuses.
+- Extracted and compared Bubble Sort benchmark metrics (.text code size, instruction count, cycles, and CPI) across C and handwritten implementations on Thumb (M0/M0+) and RV32I.
+- Completed Reflection questions Q4–Q7 and documented two handout/specification discrepancy reports (for the bonus).
 
 ### Youstina Saleh — Member B
 
