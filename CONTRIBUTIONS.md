@@ -1,5 +1,5 @@
 ## Ibrahim Nasser - Member A
-
+Member A — Ibrahim Nasser
 
 CP1:
 - I wrote my assigned Thumb Assembly program and generated its section dump.
@@ -10,7 +10,7 @@ CP2:
 - Implemented stack PUSH and POP execution, including the INVSTATE check when popping pc.
 
 CP3:
-- implemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
+- Implemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
 - Integrated memory operations with the team's code in step() and wrote edge-case assembly tests (A_LDMIA, A_LDRSB_LDRSH).
 
 Final:
@@ -39,4 +39,16 @@ CP2:
 
 CP3: 
 - I added the code for four SVC's: READ, WRITE, INSTRET, DUMP_REGS.
-- I added 
+- I did some clean up for unnecessary parts of the code
+
+Final:
+- Added the rest of the Extended SVC's: TRACE_ON, TRACE_OFF, RAND, DUMP_MEM, DUMP_REGS, CYCLES.
+
+- Added the Member_C reflection
+
+- Merged team members work
+
+- Added measurements for a fibonacci function in four versions of assembly: Thumb compiled in C, Hand Written Thumb, RV32I compiled in C, and Hand Written RV32I.
+
+- Added test files for the FAULTS: UNDEFINED, UNALIGNED, BUS and INVSTATE, with their expected out, errors, and exit status.
+
