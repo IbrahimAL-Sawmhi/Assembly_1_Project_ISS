@@ -25,3 +25,6 @@ svc #0x00
 fail:
 movs r0, #1      @ Fail: exit status 1
 svc #0x00
+
+
+@ 7 cycles 
