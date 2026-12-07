@@ -1,0 +1,60 @@
+@ CSCE 2303 Bonus: popcount32 (hand-written Thumb)
+        .syntax unified
+        .cpu    cortex-m0
+        .thumb
+
+        .section .vectors, "a"
+        .word   0x20040000        @ initial sp: top of RAM
+        .word   _start            @ reset vector
+
+        .text
+        .thumb_func
+        .global _start
+_start:
+        ldr     r4, =inputs       @ pointer to test array
+        movs    r5, #10           @ 10 test cases
+        movs    r6, #0            @ running sum of results (expected: 92)
+
+test_loop:
+        ldr     r0, [r4]          @ load next test value x
+        svc     #0x42             @ start trace right before call
+        bl      popcount32        @ call handwritten popcount32
+        svc     #0x43             @ stop trace right after return
+        adds    r6, r6, r0        @ accumulate total ones
+        adds    r4, r4, #4        @ advance to next word
+        subs    r5, r5, #1        @ decrement counter
+        bne     test_loop
+
+        movs    r0, r6
+        svc     #0x12             @ PUTINT: prints 92 (verifies all 10 results)
+        movs    r0, #10
+        svc     #0x10             @ PUTCHAR '\n'
+        movs    r0, #0
+        svc     #0x00             @ EXIT 0
+
+        .thumb_func
+        .global popcount32
+@ Input:  r0 = x (32-bit unsigned integer)
+@ Output: r0 = number of set bits (1s)
+popcount32:
+        movs    r1, #0            @ count = 0
+        cmp     r0, #0            @ if x == 0, return 0
+        beq     done
+
+loop:
+        subs    r2, r0, #1        @ r2 = x - 1
+        adds    r1, #1            @ count++ (placed before ands so ands sets Z flag)
+        ands    r0, r2            @ x = x & (x - 1), clears lowest 1-bit and updates Z flag
+        bne     loop              @ repeat while x != 0
+
+done:
+        movs    r0, r1
+        bx      lr
+
+        .ltorg
+
+        .data
+        .align  2
+inputs:
+        .word   0, 1, 13, 255, 0x80000001
+        .word   0x12345678, 0x55555555, 0x0F0F0F0F, 0x80000000, 0xFFFFFFFF

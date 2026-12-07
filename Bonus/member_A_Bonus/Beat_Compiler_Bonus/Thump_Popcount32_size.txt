@@ -1,0 +1,30 @@
+@ main(void) is not used: this image enters at _start.
+@ CSCE 2303 benchmark: Bubble sort of 20 words (hand-written Thumb).
+        .syntax unified
+        .cpu    cortex-m0
+        .thumb
+
+       
+        .text
+        .thumb_func
+        .global popcount32
+
+	@ inputs is r0 = x 32 bit unsigned integer
+	@ output is r0 = number of ones (1s)
+popcount32:
+
+	movs	r1, #0		@ count = 0
+	cmp	r0, #0		@ if x == 0 return 0
+	beq	done
+	
+loop:
+	subs	r2, r0, #1	@ this is x-1
+	adds	r1, #1		@count++ ( because adds also updates the flag, so I put is before adds)
+	ands 	r0,r2			
+	bne 	loop		@ repeat while x !=0
+
+
+done:
+	movs    r0,r1		
+	bx	lr	
+	
