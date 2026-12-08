@@ -110,13 +110,22 @@ g++ -std=c++17 -O2 -Wall -o iss.exe iss.cpp
 
 ## Running Tests
 
-Run the automated test harness against the public test suite and team edge-case tests:
+### 1. Run the Full Automated Test Suite
+Verify all public test cases using the Python test runner:
 
-```bash
-# Run public test suite
 python3 public-tests/run_tests.py --iss "./iss"
+2. Core CLI Modes (run, --disasm, --trace, and options)
+Run individual .dump programs from tests/, benchmarks/, or Bonus/Team_C_Program_Bonus/:
 
-# Run individual edge-case dump tests
-./iss Our_12_Tests/A_LDMIA.dump
-./iss Our_12_Tests/A_LDRSB_LDRSH.dump
-```
+# 1. Normal execution (bonus bare-metal C program or unit test)
+./iss Bonus/Team_C_Program_Bonus/Large_C_Program.dump
+./iss tests/A_LDMIA/prog.dump
+
+# 2. Disassemble the .text section
+./iss --disasm Bonus/Team_C_Program_Bonus/Large_C_Program.dump
+
+# 3. Generate an instruction-by-instruction execution trace
+./iss --trace Bonus/Team_C_Program_Bonus/iss.trace Bonus/Team_C_Program_Bonus/Large_C_Program.dump
+
+# 4. Run with custom limits / timing options (--max-instr, --seed, --cpu)
+./iss --max-instr 500000 --seed 12345 --cpu m0plus Bonus/Team_C_Program_Bonus/Large_C_Program.dump

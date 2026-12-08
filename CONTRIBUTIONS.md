@@ -1,24 +1,24 @@
-## Ibrahim Nasser - Member A
-Member A — Ibrahim Nasser
+## Ibrahim Nasser — Member A
 
-CP1:
-- I wrote my assigned Thumb Assembly program and generated its section dump.
-- I tracked .text section boundaries (text_start, text_end) in load_dump() and implemented the full 43-instruction Thumb decoder and --disasm disassembler matching objdump.
+## CP1
+- Authored the assigned Thumb assembly program and generated its readelf -x section dump.
+- Tracked .text section boundaries (text_start, text_end) in load_dump() and implemented the full 43-instruction Thumb decoder and --disasm disassembler matching objdump.
 
-CP2:
+## CP2
 - Implemented single-register loads (LDR, LDRB, LDRH, LDRSB, LDRSH) and stores (STR, STRB, STRH) in step().
 - Implemented stack PUSH and POP execution, including the INVSTATE check when popping pc.
 
-CP3:
+## CP3
 - Implemented block memory transfers (LDMIA with writeback suppression and STMIA) in step().
-- Integrated memory operations with the team's code in step() and wrote edge-case assembly tests (A_LDMIA, A_LDRSB_LDRSH).
+- Integrated memory operations with the team's execution logic in step() and wrote edge-case assembly tests (A_LDMIA, A_LDRSB_LDRSH).
 
-Final:
+## Final & Bonus Contributions
 - Implemented dump_mem() (SVC #0x41) to format and print 16-byte hex memory rows to stderr.
 - Implemented cycle counting in step() (step_mem_accesses for data-memory transfers and CPU-specific branch penalties for m0 vs. m0plus).
-- Organized and verified my five custom edge-case tests (A_LDMIA, A_LDR_PC_Align, A_LDRSB_LDRSH, A_POP_INVSTATE, A_shift32) in tests/ with expected outputs and exit statuses.
-- Extracted and compared Bubble Sort benchmark metrics (.text code size, instruction count, cycles, and CPI) across C and handwritten implementations on Thumb (M0/M0+) and RV32I.
-- Completed Reflection questions Q4–Q7 and documented two handout/specification discrepancy reports (for the bonus).
+- Organized and verified four custom edge-case tests (A_LDMIA, A_LDR_PC_Align, A_LDRSB_LDRSH, A_POP_INVSTATE) in tests/ with expected outputs and exit statuses.
+- Extracted and compared Bubble Sort benchmark metrics (.text code size, retired instruction count, cycles, and CPI) across C and handwritten implementations on Thumb (m0/m0plus) and RV32I.
+- Completed Reflection questions Q4–Q7 and documented two handout,, (specification discrepancy reports, old bonus).
+- Bonus — 300+ Line Bare-Metal C Program: Contributed to writing, debugging, and verifying the standalone 300+ line bare-metal integer & bitwise calculator (Bonus/Team_C_Program_Bonus/Large_C_Program.c and Large_C_Program.dump) across all 30 test cases.
 
 ### Youstina Saleh — Member B
 
